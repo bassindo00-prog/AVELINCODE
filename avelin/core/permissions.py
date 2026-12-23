@@ -163,7 +163,8 @@ class PermissionManager:
         if not self.in_allowed_roots(path):
             reasons.append("Path is outside configured allowed roots")
             risk, forced = ("high" if risk == "high" else "medium"), True
-        if forced or mode == "ask":
+        auto_low = bool(self.settings.get("permissions.auto_approve_low_risk", True))
+        if forced or (mode == "ask" and not auto_low):
             title = {"write": "Write file", "create": "Create file", "edit": "Edit file",
                      "move": "Move / rename", "mkdir": "Create directory"}.get(action, action)
             await self._ask(PermissionRequest("write", title, path, path, risk, reasons, old_text, new_text),
@@ -185,7 +186,8 @@ class PermissionManager:
         mode = self._check_mode("execute", command)
         reasons = self.assess_command(command)
         dangerous = bool(reasons) and self.settings.get("permissions.always_confirm_dangerous", True)
-        if dangerous or mode == "ask":
+        auto_low = bool(self.settings.get("permissions.auto_approve_low_risk", True))
+        if dangerous or (mode == "ask" and not auto_low):
             await self._ask(
                 PermissionRequest("execute", f"Run command ({shell})", f"cwd: {cwd}", command,
                                   "high" if reasons else "low", reasons),

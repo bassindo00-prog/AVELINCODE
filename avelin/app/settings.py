@@ -34,8 +34,9 @@ DEFAULTS: dict[str, Any] = {
     "recent_projects": [],
     "permissions": {
         "read": "allow",      # allow | ask | deny
-        "write": "ask",
-        "execute": "ask",
+        "write": "allow",
+        "execute": "allow",
+        "auto_approve_low_risk": True,
         "allowed_roots": [],  # empty = all drives
         "always_confirm_delete": True,
         "always_confirm_protected": True,
