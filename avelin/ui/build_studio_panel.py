@@ -393,9 +393,13 @@ class BuildStudioPanel(QWidget):
         )
         if ans != QMessageBox.StandardButton.Yes:
             return
-        import subprocess
-        subprocess.Popen(["powershell.exe", "-NoExit", "-Command", tool.install_cmd])
-        QMessageBox.information(self, "Installation Started", "After installation finishes, click 'Re-Scan Environment'.")
+        sess = self.services.terminals.create("powershell", self._cwd, name=f"Install {tool.name}")
+        sess.write(tool.install_cmd + "\r\n")
+        QMessageBox.information(
+            self, "Installation Started",
+            f"Running in Integrated Terminal tab 'Install {tool.name}'.\n"
+            "After installation finishes, click 'Re-Scan Environment'.",
+        )
 
     # Helpers ---------------------------------------------------------------
     def _append_log(self, target: str, line: str) -> None:

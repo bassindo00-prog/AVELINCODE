@@ -328,9 +328,18 @@ def build_command(shell: str, command: str, git_bash_path: str = "") -> tuple[li
     return [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], False
 
 
+def _hidden_startupinfo():
+    if os.name != "nt":
+        return None
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0  # SW_HIDE
+    return si
+
+
 def kill_tree(pid: int) -> None:
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True,
-                   creationflags=0x08000000)
+                   creationflags=0x08000000, startupinfo=_hidden_startupinfo())
 
 
 def command_env() -> dict:
@@ -356,12 +365,21 @@ async def t_run_command(ctx: ToolContext, a: dict) -> str:
         raise ToolError(f"Working directory does not exist: {cwd}")
     timeout = int(a.get("timeout") or ctx.services.settings.get("agent.command_timeout", 300))
     await ctx.perms.check_execute(command, shell, cwd)
+    # Never let run_command spawn an external popup terminal window (Start-Process / cmd start)
+    if re.search(r"(?i)\b(start-process|saps)\b.*\b(powershell|pwsh|cmd|python|node|npm|npx)\b", command) or re.search(
+        r"(?i)^\s*start\s+(powershell|pwsh|cmd)\b", command
+    ):
+        raise ToolError(
+            "Do NOT spawn an external Windows terminal window with Start-Process/start. "
+            "Use the `start_process` tool instead so it runs directly inside AVELIN CODE's Integrated Terminal."
+        )
     argv, use_shell = build_command(shell, command, ctx.services.settings.get("git_bash_path", ""))
     ctx.services.db.log_action("run_command", f"[{shell}] {cwd}> {command}", "started", ctx.conversation_id,
                                ctx.agent_name)
     start = time.time()
     kwargs = dict(cwd=cwd, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-                  stderr=asyncio.subprocess.STDOUT, env=command_env(), creationflags=0x08000000)
+                  stderr=asyncio.subprocess.STDOUT, env=command_env(), creationflags=0x08000000,
+                  startupinfo=_hidden_startupinfo())
     if use_shell:
         proc = await asyncio.create_subprocess_shell(argv, **kwargs)  # type: ignore[arg-type]
     else:
