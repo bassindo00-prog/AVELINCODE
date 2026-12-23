@@ -701,6 +701,11 @@ class MainWindow(QMainWindow):
             self.left_sidebar.git.refresh()
         elif kind == "git_changed":
             self.left_sidebar.git.refresh()
+        elif kind == "terminal_echo":
+            if not self.terminal_panel.isVisible():
+                self.terminal_panel.show()
+                self.btn_toggle_term.setChecked(True)
+            self.terminal_panel.echo_agent_output(data.get("text", ""))
         elif kind == "usage":
             self._session_tokens += int(data.get("input", 0)) + int(data.get("output", 0))
             if isinstance(data.get("cost"), (int, float)):

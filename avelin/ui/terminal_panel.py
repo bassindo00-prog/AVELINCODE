@@ -81,11 +81,14 @@ class _TerminalTab(QWidget):
 
 
 class TerminalPanel(QWidget):
+    _agent_session_created = Signal(object)
+
     def __init__(self, services, parent=None):
         super().__init__(parent)
         self.services = services
         self._cwd = services.settings.get("last_project") or os.path.expanduser("~")
         self._tabs: list[_TerminalTab] = []
+        self._agent_session_created.connect(self._attach_agent_session, Qt.ConnectionType.QueuedConnection)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -189,9 +192,26 @@ class TerminalPanel(QWidget):
         self._attach_session(sess)
 
     def _on_agent_terminal(self, sess: TerminalSession) -> None:
-        # Marshal onto Qt main thread via QMetaObject / signal? QTimer.singleShot(0, ...) is safe from any thread
-        from PySide6.QtCore import QTimer
-        QTimer.singleShot(0, lambda s=sess: self._attach_session(s, switch=False))
+        # Thread-safe Qt QueuedConnection signal from asyncio worker thread
+        self._agent_session_created.emit(sess)
+
+    def _attach_agent_session(self, sess: TerminalSession) -> None:
+        self.show()
+        self._attach_session(sess, switch=True)
+
+    def echo_agent_output(self, text: str) -> None:
+        """Mirror live agent run_command commands & output directly into the active Integrated Terminal."""
+        if not text:
+            return
+        if not self.isVisible():
+            self.show()
+        if not self._tabs:
+            self.new_terminal(cwd=self._cwd)
+        cur = self._current()
+        if cur:
+            # Normalize bare LF to CRLF for xterm.js rendering
+            norm = text.replace("\r\n", "\n").replace("\n", "\r\n")
+            cur._write_to_xterm(norm)
 
     def _attach_session(self, sess: TerminalSession, switch: bool = True) -> None:
         theme = self.services.settings.get("theme", "dark")

@@ -377,6 +377,7 @@ async def t_run_command(ctx: ToolContext, a: dict) -> str:
     ctx.services.db.log_action("run_command", f"[{shell}] {cwd}> {command}", "started", ctx.conversation_id,
                                ctx.agent_name)
     start = time.time()
+    ctx.emit("terminal_echo", {"text": f"\r\n\x1b[36m[AVELIN Agent]\x1b[0m \x1b[90m{cwd}\x1b[0m\r\n\x1b[32m$\x1b[0m {command}\r\n"})
     kwargs = dict(cwd=cwd, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
                   stderr=asyncio.subprocess.STDOUT, env=command_env(), creationflags=0x08000000,
                   startupinfo=_hidden_startupinfo())
@@ -396,6 +397,7 @@ async def t_run_command(ctx: ToolContext, a: dict) -> str:
             text = data.decode("utf-8", errors="replace")
             chunks.append(text)
             ctx.emit("tool_output", {"call_id": call_id, "text": text})
+            ctx.emit("terminal_echo", {"text": text})
 
     timed_out = False
     try:
@@ -413,7 +415,28 @@ async def t_run_command(ctx: ToolContext, a: dict) -> str:
                                "timeout" if timed_out else ("ok" if code == 0 else "error"),
                                ctx.conversation_id, ctx.agent_name)
     status = f"TIMED OUT after {timeout}s (process killed)" if timed_out else f"exit code {code}"
+    ctx.emit("terminal_echo", {"text": f"\x1b[90m[{status}, {dur:.1f}s]\x1b[0m\r\n"})
     return f"$ {command}\n[{status}, {dur:.1f}s]\n{clip(output) if output else '(no output)'}"
+
+
+@tool("open_preview_url", "Open a web preview URL (http://localhost:PORT, https://..., or local HTML file path) directly in the user's default Windows web browser.",
+      {"url": {"type": "string", "description": "URL (e.g. http://localhost:8080) or local HTML file path"}},
+      ["url"], "read")
+async def t_open_preview_url(ctx: ToolContext, a: dict) -> str:
+    import webbrowser
+    from pathlib import Path
+    raw = (a.get("url") or "").strip()
+    if not raw:
+        raise ToolError("url is required")
+    if raw.startswith(("http://", "https://", "file://")):
+        target = raw
+    else:
+        p = Path(ctx.path(raw)).resolve()
+        if not p.exists():
+            raise ToolError(f"Preview file not found: {p}")
+        target = p.as_uri()
+    ok = await asyncio.to_thread(webbrowser.open, target, 2)
+    return f"Opened preview in default browser: {target} (ok={ok})"
 
 
 @tool("start_process", "Start a long-running process (dev server, watcher, app) in a visible terminal tab. "

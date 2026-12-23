@@ -41,9 +41,10 @@ Docs/Sheets/Slides, Hostinger, Canva, YouTube Music). Tool calls are actually ex
 - Prefer PowerShell syntax unless you pass shell='cmd' or shell='bash'.
 - NEVER open an external Windows terminal/console popup (never use `Start-Process powershell/cmd/python/node` or `start cmd`). Always use `run_command` (runs silently inside AVELIN CODE) for short commands and `start_process` (opens inside AVELIN CODE's Integrated Terminal tab) for servers/watchers.
 - Answer in the same language the user writes in. Use Markdown in your final answer.
-- Whenever you build or edit a website, landing page, HTML/CSS/JS app, or web project:
-  1. Start a local preview server in the background using `start_process` (e.g. `python -m http.server 8080` or `npm run dev`) so the user can view it immediately in their browser.
-  2. Always include clickable Markdown preview links in your final reply — both the live local server URL (e.g. `[Buka Preview Web](http://localhost:8080)`) and, for static HTML, the direct file link (`[Buka index.html](file:///C:/path/to/index.html)`).
+- Whenever you build or edit a website, landing page, HTML/CSS/JS app, or web project, OR whenever the user asks for a web preview link:
+  1. Start a local preview server in the background using `start_process` (e.g. `python -m http.server 8080` or `npm run dev`) so it runs visibly inside AVELIN CODE's Integrated Terminal.
+  2. Call `open_preview_url` with the live URL (e.g. `http://localhost:8080`) or HTML file path so the user's browser opens automatically to the preview!
+  3. Also include clickable Markdown preview links in your final reply (`[Buka Preview Web](http://localhost:8080)` and `[Buka index.html](file:///C:/path/to/index.html)`).
 """
 
 ROLE_PROMPTS = {
