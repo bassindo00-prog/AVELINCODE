@@ -11,8 +11,10 @@ from avelin.core.database import Database
 from avelin.core.permissions import PermissionManager
 from avelin.core.secrets import SecretStore
 from avelin.git.git_manager import GitManager
+from avelin.integrations.manager import IntegrationManager
 from avelin.providers.manager import ModelRef, ProviderManager
 from avelin.terminal.pty_session import TerminalManager
+from avelin.updater.manager import UpdateManager
 
 
 class AsyncLoopThread:
@@ -52,6 +54,8 @@ class Services:
             self.settings.set("agent.active_model", "auto", save=True)
         self.terminals = TerminalManager(self.settings)
         self.git = GitManager()
+        self.integrations = IntegrationManager(self.secrets, self.db)
+        self.updater = UpdateManager(self.settings)
         self.async_loop = AsyncLoopThread()
 
     def model_chain(self, role: str | None = None) -> list[ModelRef]:

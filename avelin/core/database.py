@@ -52,6 +52,18 @@ CREATE TABLE IF NOT EXISTS file_changes (
     before TEXT,
     after TEXT
 );
+CREATE TABLE IF NOT EXISTS build_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    platform TEXT NOT NULL,
+    project TEXT NOT NULL,
+    task TEXT NOT NULL,
+    status TEXT NOT NULL,
+    duration REAL,
+    output_path TEXT,
+    summary TEXT,
+    log TEXT
+);
 """
 
 
@@ -185,3 +197,16 @@ class Database:
     def get_file_change(self, change_id: int) -> dict | None:
         rows = self._query("SELECT * FROM file_changes WHERE id=?", (change_id,))
         return rows[0] if rows else None
+
+    # build history ----------------------------------------------------------
+    def add_build(self, platform: str, project: str, task: str, status: str,
+                  duration: float, output_path: str = "", summary: str = "", log: str = "") -> int:
+        cur = self._exec(
+            "INSERT INTO build_history(ts, platform, project, task, status, duration, output_path, summary, log)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (time.time(), platform, project, task, status, duration, output_path, summary[:1000], log[-40000:]),
+        )
+        return int(cur.lastrowid)
+
+    def list_builds(self, limit: int = 100) -> list[dict]:
+        return self._query("SELECT * FROM build_history ORDER BY id DESC LIMIT ?", (limit,))

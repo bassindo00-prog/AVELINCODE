@@ -115,6 +115,27 @@ def parse_json_args(raw: str | dict | None) -> dict:
 
 # ------------------------------------------------------------- provider config
 @dataclass
+class ModelInfo:
+    id: str
+    display_name: str = ""
+    description: str = ""
+    input_limit: int = 0
+    output_limit: int = 0
+    supports_text: bool = True
+    supports_vision: bool = False
+    supports_tools: bool = True
+    available: bool = True
+
+    def to_dict(self) -> dict:
+        return dict(self.__dict__)
+
+    @staticmethod
+    def from_dict(d: dict) -> "ModelInfo":
+        known = {k: v for k, v in d.items() if k in ModelInfo.__dataclass_fields__}
+        return ModelInfo(**known)
+
+
+@dataclass
 class ProviderConfig:
     id: str
     name: str
@@ -123,6 +144,7 @@ class ProviderConfig:
     base_url: str
     default_model: str = ""
     models: list[str] = field(default_factory=list)
+    model_details: dict[str, dict] = field(default_factory=dict)
     key_labels: list[str] = field(default_factory=list)
     active_key: str = ""
     requires_key: bool = True
@@ -143,6 +165,36 @@ class ProviderConfig:
 
 
 # ----------------------------------------------------------------- adapter base
+_SHARED_CLIENTS: dict[int, httpx.AsyncClient] = {}
+
+
+def get_shared_http_client() -> httpx.AsyncClient:
+    """Returns a persistent keep-alive httpx.AsyncClient per running asyncio event loop."""
+    loop = asyncio.get_running_loop()
+    lid = id(loop)
+    client = _SHARED_CLIENTS.get(lid)
+    if client is None or client.is_closed:
+        client = httpx.AsyncClient(
+            timeout=httpx.Timeout(600.0, connect=20.0),
+            follow_redirects=True,
+            limits=httpx.Limits(max_connections=30, max_keepalive_connections=15, keepalive_expiry=120.0),
+        )
+        _SHARED_CLIENTS[lid] = client
+    return client
+
+
+class _PooledClientCtx:
+    """Async context manager that yields the pooled keep-alive client without closing it."""
+    def __init__(self, timeout: float | None = None):
+        self._timeout = timeout
+
+    async def __aenter__(self) -> httpx.AsyncClient:
+        return get_shared_http_client()
+
+    async def __aexit__(self, *args) -> None:
+        return None
+
+
 class ProviderAdapter:
     protocol = "base"
     supports_native_tools = True
@@ -155,8 +207,8 @@ class ProviderAdapter:
     def base(self) -> str:
         return self.config.base_url.rstrip("/")
 
-    def client(self, timeout: float = 600.0) -> httpx.AsyncClient:
-        return httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=20.0), follow_redirects=True)
+    def client(self, timeout: float = 600.0) -> _PooledClientCtx:
+        return _PooledClientCtx(timeout)
 
     @staticmethod
     async def raise_for_status(resp: httpx.Response) -> None:
@@ -189,6 +241,10 @@ class ProviderAdapter:
 
     async def list_models(self) -> list[str]:
         raise ProviderError("Model listing is not supported by this provider")
+
+    async def list_models_detailed(self) -> list[ModelInfo]:
+        ids = await self.list_models()
+        return [ModelInfo(id=m, display_name=m) for m in ids]
 
     async def test_connection(self, model: str) -> str:
         """Performs a real minimal completion; returns the model's reply."""

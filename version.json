@@ -1,0 +1,13 @@
+{
+  "version": "1.0.0",
+  "android_version_code": 10000,
+  "channel": "stable",
+  "min_supported_version": "1.0.0",
+  "github_repo": "bassindo00-prog/AVELINCODE",
+  "release_notes": [
+    "Initial unified release of AVELIN CODE",
+    "Real-time streaming AI coding agent with 368+ VPS LLM models & Gemini API discovery",
+    "Native Windows ConPTY terminal, Monaco Editor, Git, Integrations, and Build Studio",
+    "Built-in Universal Auto Update System for Windows and Android"
+  ]
+}

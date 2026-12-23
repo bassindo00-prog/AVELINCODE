@@ -199,13 +199,20 @@ class ProviderManager:
             return True
         return cfg.tool_mode == "native" and ADAPTERS[cfg.protocol].supports_native_tools
 
-    async def list_models(self, pid: str) -> list[str]:
-        models = await self.adapter(pid).list_models()
+    async def list_models_detailed(self, pid: str) -> list:
+        infos = await self.adapter(pid).list_models_detailed()
         cfg = self._providers[pid]
-        if models:
-            cfg.models = models
+        if infos:
+            cfg.models = [m.id for m in infos]
+            cfg.model_details = {m.id: m.to_dict() for m in infos}
+            if not cfg.default_model and cfg.models:
+                cfg.default_model = cfg.models[0]
             self.save()
-        return models
+        return infos
+
+    async def list_models(self, pid: str) -> list[str]:
+        infos = await self.list_models_detailed(pid)
+        return [m.id for m in infos]
 
     async def test(self, pid: str, model: str | None = None) -> str:
         cfg = self._providers[pid]

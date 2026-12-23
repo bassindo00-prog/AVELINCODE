@@ -113,9 +113,12 @@ class SettingsDialog(QDialog):
             "AI Providers",
             "Models",
             "Agent",
+            "Integrations",
+            "Build Environment",
             "Terminal",
             "Permissions",
             "Storage",
+            "Updates",
             "Advanced",
         ]
         for cat in categories:
@@ -129,9 +132,13 @@ class SettingsDialog(QDialog):
         self.stack.addWidget(self._build_providers_tab())
         self.stack.addWidget(self._build_model_tab())
         self.stack.addWidget(self._build_agent_tab())
+        self.stack.addWidget(self._build_integrations_tab())
+        self.stack.addWidget(self._build_env_tab())
         self.stack.addWidget(self._build_terminal_tab())
         self.stack.addWidget(self._build_perms_tab())
         self.stack.addWidget(self._build_storage_tab())
+        self.updates_panel = self._build_updates_tab()
+        self.stack.addWidget(self.updates_panel)
         self.stack.addWidget(self._build_advanced_tab())
         body.addWidget(self.stack, 1)
 
@@ -241,18 +248,47 @@ class SettingsDialog(QDialog):
         form = QFormLayout()
         self.p_name = QLineEdit()
         self.p_enabled = QCheckBox("Enabled")
-        self.p_base = QLineEdit()
+
+        # API Key Only quick connect row (primary UX for official providers like Gemini, OpenAI, Claude)
+        key_row = QHBoxLayout()
+        self.p_quick_key = QLineEdit()
+        self.p_quick_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.p_quick_key.setPlaceholderText("Paste API Key (saved in Windows Credential Manager)")
+        self.p_connect_btn = QPushButton("Connect & Fetch Models")
+        self.p_connect_btn.setProperty("primary", "true")
+        self.p_connect_btn.clicked.connect(self._quick_connect_provider)
+        key_row.addWidget(self.p_quick_key, 1)
+        key_row.addWidget(self.p_connect_btn)
+
         self.p_model = QComboBox(); self.p_model.setEditable(True)
+        self.p_model.currentTextChanged.connect(self._update_model_info_label)
+        self.p_model_info = QLabel("")
+        self.p_model_info.setWordWrap(True)
+        self.p_model_info.setStyleSheet("color: #8e8e93; font-size: 11.5px;")
+
+        form.addRow("Provider Name:", self.p_name)
+        form.addRow("", self.p_enabled)
+        form.addRow("API Key:", key_row)
+        form.addRow("Active Model:", self.p_model)
+        form.addRow("Model Info:", self.p_model_info)
+        right.addLayout(form)
+
+        # Collapsible Advanced Settings (Base URL, Tool Mode, Extra Headers) — hidden by default for official providers
+        self.adv_toggle = QCheckBox("Show Advanced Settings (Custom Base URL, Tool Mode, Headers)")
+        self.adv_toggle.toggled.connect(lambda v: self.adv_box.setVisible(v))
+        right.addWidget(self.adv_toggle)
+
+        self.adv_box = QGroupBox("Advanced Endpoint Settings")
+        af = QFormLayout(self.adv_box)
+        self.p_base = QLineEdit()
         self.p_tool_mode = QComboBox(); self.p_tool_mode.addItems(["native", "prompt"])
         self.p_headers = QLineEdit()
         self.p_headers.setPlaceholderText('Optional JSON, e.g. {"X-Custom": "val"}')
-        form.addRow("Name:", self.p_name)
-        form.addRow("", self.p_enabled)
-        form.addRow("Base URL:", self.p_base)
-        form.addRow("Default Model:", self.p_model)
-        form.addRow("Tool Mode:", self.p_tool_mode)
-        form.addRow("Extra Headers:", self.p_headers)
-        right.addLayout(form)
+        af.addRow("Base URL:", self.p_base)
+        af.addRow("Tool Mode:", self.p_tool_mode)
+        af.addRow("Extra Headers:", self.p_headers)
+        self.adv_box.setVisible(False)
+        right.addWidget(self.adv_box)
 
         self.custom_box = QGroupBox("Custom HTTP Endpoint Settings")
         cf = QFormLayout(self.custom_box)
@@ -274,10 +310,10 @@ class SettingsDialog(QDialog):
         right.addWidget(self.custom_box)
 
         acts = QHBoxLayout()
-        save_p = QPushButton("Save Provider"); save_p.setProperty("primary", "true")
+        save_p = QPushButton("Save Provider")
         save_p.clicked.connect(self._save_current_provider)
         acts.addWidget(save_p)
-        fetch_btn = QPushButton("Fetch Models"); fetch_btn.clicked.connect(self._fetch_models)
+        fetch_btn = QPushButton("Refresh Models"); fetch_btn.clicked.connect(self._fetch_models)
         acts.addWidget(fetch_btn)
         test_btn = QPushButton("Test Connection"); test_btn.clicked.connect(self._test_connection)
         acts.addWidget(test_btn)
@@ -387,7 +423,19 @@ class SettingsDialog(QDialog):
         layout.addWidget(self.ag_custom, 1)
         return w
 
-    # ------------------------------------------------------ 6. Terminal
+    # ------------------------------------------------------ 6. Integrations (summary)
+    def _build_integrations_tab(self) -> QWidget:
+        from avelin.ui.integrations_panel import IntegrationsPanel
+        return IntegrationsPanel(self.services, self)
+
+    # ------------------------------------------------------ 7. Build Environment (summary)
+    def _build_env_tab(self) -> QWidget:
+        from avelin.ui.build_studio_panel import BuildStudioPanel
+        bs = BuildStudioPanel(self.services, self)
+        bs.tabs.setCurrentIndex(3)
+        return bs
+
+    # ------------------------------------------------------ 8. Terminal
     def _build_terminal_tab(self) -> QWidget:
         w = QWidget()
         l = QVBoxLayout(w)
@@ -500,7 +548,14 @@ class SettingsDialog(QDialog):
                     pass
         QMessageBox.information(self, "Cache Cleared", f"Removed {removed} cached clipboard image(s).")
 
-    # ------------------------------------------------------ 9. Advanced
+    # ------------------------------------------------------ 11. Updates
+    def _build_updates_tab(self) -> QWidget:
+        from avelin.ui.updates_panel import UpdatesPanel
+        p = UpdatesPanel(self.services, self)
+        p.install_requested.connect(self.accept)
+        return p
+
+    # ------------------------------------------------------ 12. Advanced
     def _build_advanced_tab(self) -> QWidget:
         w = QWidget()
         l = QVBoxLayout(w)
@@ -554,9 +609,23 @@ class SettingsDialog(QDialog):
         self.p_name.setText(cfg.name)
         self.p_enabled.setChecked(cfg.enabled)
         self.p_base.setText(cfg.base_url)
+        existing_key = self.services.providers.get_key(cfg.id) or ""
+        self.p_quick_key.setText("")
+        self.p_quick_key.setPlaceholderText(
+            f"Saved ({self.services.providers.mask(existing_key)}) — paste new key to replace"
+            if existing_key else "Paste API Key (saved securely in Windows Credential Manager)"
+        )
+        preset_info = PRESETS.get(cfg.preset, {})
+        is_official = bool(preset_info.get("official_endpoint", False))
+        self.adv_toggle.setChecked(not is_official)
+        self.adv_box.setVisible(not is_official)
+
+        self.p_model.blockSignals(True)
         self.p_model.clear()
         self.p_model.addItems(cfg.models or [])
         self.p_model.setCurrentText(cfg.default_model)
+        self.p_model.blockSignals(False)
+        self._update_model_info_label(cfg.default_model)
         self.p_tool_mode.setCurrentText(cfg.tool_mode)
         self.p_headers.setText(json.dumps(cfg.extra_headers) if cfg.extra_headers else "")
 
@@ -668,23 +737,57 @@ class SettingsDialog(QDialog):
             self._refresh_keys(cfg)
         self._reload_provider_list()
 
+    def _update_model_info_label(self, model_id: str) -> None:
+        if not self._selected_pid:
+            self.p_model_info.setText("")
+            return
+        cfg = self.services.providers.get(self._selected_pid)
+        if not cfg:
+            return
+        det = (cfg.model_details or {}).get(model_id.strip())
+        if not det:
+            self.p_model_info.setText(f"{len(cfg.models or [])} model(s) cached. Click 'Refresh Models' for live discovery.")
+            return
+        caps = []
+        if det.get("supports_text"): caps.append("Text")
+        if det.get("supports_vision"): caps.append("Vision")
+        if det.get("supports_tools"): caps.append("Tools")
+        lim = f" • In:{det['input_limit']:,} Out:{det['output_limit']:,}" if det.get("input_limit") else ""
+        avail = "Available" if det.get("available", True) else "Unavailable"
+        self.p_model_info.setText(f"{det.get('display_name', model_id)} • {', '.join(caps)}{lim} • {avail}")
+
+    def _quick_connect_provider(self) -> None:
+        if not self._selected_pid:
+            return
+        key_val = self.p_quick_key.text().strip()
+        if key_val:
+            self.services.providers.set_key(self._selected_pid, "default", key_val, make_active=True)
+            self.p_quick_key.clear()
+        self._fetch_models()
+
     def _fetch_models(self) -> None:
         cfg = self._save_current_provider()
         if not cfg:
             return
-        fut = self.services.async_loop.submit(self.services.providers.list_models(cfg.id))
+        fut = self.services.async_loop.submit(self.services.providers.list_models_detailed(cfg.id))
 
         def check():
             if not fut.done():
                 QTimer.singleShot(100, check)
                 return
             try:
-                models = fut.result()
+                infos = fut.result()
+                models = [m.id for m in infos]
                 self.p_model.clear()
                 self.p_model.addItems(models)
                 if cfg.default_model:
                     self.p_model.setCurrentText(cfg.default_model)
-                QMessageBox.information(self, "Models Fetched", f"Loaded {len(models)} model(s) from {cfg.name}.")
+                elif models:
+                    self.p_model.setCurrentText(models[0])
+                self._update_model_info_label(self.p_model.currentText())
+                self._refresh_keys(cfg)
+                self._reload_provider_list()
+                QMessageBox.information(self, "Models Discovered", f"Connected & discovered {len(models)} model(s) from {cfg.name}.")
             except Exception as exc:
                 QMessageBox.warning(self, "Fetch Models Failed", str(exc))
         QTimer.singleShot(100, check)
@@ -798,6 +901,7 @@ class SettingsDialog(QDialog):
         roots = [self.roots_list.item(i).text() for i in range(self.roots_list.count())]
         s.set("permissions.allowed_roots", roots, save=False)
 
+        self.updates_panel.save_preferences()
         debug = self.adv_debug.isChecked()
         s.set("debug_mode", debug, save=True)
         logging.getLogger().setLevel(logging.DEBUG if debug else logging.INFO)

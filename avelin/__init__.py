@@ -1,4 +1,6 @@
 """AVELIN CODE - Universal AI Coding Agent for Windows."""
 
+from avelin.app.version import APP_VERSION
+
 __app_name__ = "AVELIN CODE"
-__version__ = "1.0.0"
+__version__ = APP_VERSION

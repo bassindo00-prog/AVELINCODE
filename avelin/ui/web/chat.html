@@ -32,12 +32,12 @@
   }
   * { box-sizing: border-box; }
   html, body {
-    margin: 0; padding: 0; width: 100%; min-height: 100%; height: 100%;
+    margin: 0; padding: 0; width: 100%; min-height: 100%; height: 100%; overflow-x: hidden;
     background: var(--bg); color: var(--text);
     font-family: "Segoe UI", "Inter", system-ui, sans-serif; font-size: 13.5px; line-height: 1.55;
   }
   #feed {
-    min-height: 100%; padding: 12px 14px 24px 14px;
+    min-height: 100%; width: 100%; padding: 12px 14px 28px 14px; overflow-x: hidden;
     display: flex; flex-direction: column; gap: 10px; background: var(--bg);
   }
   .empty {
@@ -45,18 +45,56 @@
   }
   .empty h2 { color: var(--text); margin: 0 0 6px 0; font-weight: 600; font-size: 16px; }
   .empty p { margin: 0; font-size: 12.5px; line-height: 1.5; }
-  .msg { border-radius: 8px; padding: 9px 12px; border: 1px solid var(--border); background: var(--bg-alt); }
+  .msg {
+    border-radius: 8px; padding: 9px 12px; border: 1px solid var(--border); background: var(--bg-alt);
+    max-width: 100%; min-width: 0; overflow: hidden; overflow-wrap: anywhere; word-break: break-word;
+  }
   .msg.user { background: var(--user-bg); align-self: flex-end; max-width: 92%; border-color: transparent; }
-  .msg.assistant { background: var(--bg); border-color: var(--border); }
-  .msg-head { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); margin-bottom: 5px; }
+  .msg.assistant { background: var(--bg); border-color: var(--border); width: 100%; }
+  .msg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); margin-bottom: 5px; }
+  .msg-head-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .msg-metrics { font-family: Cascadia Code, Consolas, monospace; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
   .badge {
     padding: 1px 6px; border-radius: 8px; font-weight: 600; text-transform: uppercase;
     background: var(--bg-elev); border: 1px solid var(--border); color: var(--accent); font-size: 10.5px;
   }
+
+  /* Smooth, non-flickering Thinking / Activity Indicator */
+  .state-pill {
+    display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; margin: 2px 0 6px 0;
+    border-radius: 999px; background: var(--bg-elev); border: 1px solid var(--border);
+    color: var(--muted); font-size: 12px; font-weight: 500;
+    transition: opacity 0.18s ease;
+  }
+  .state-pill.hidden { display: none; }
+  .wave-dots { display: inline-flex; align-items: center; gap: 3px; }
+  .wave-dots span {
+    width: 5px; height: 5px; border-radius: 50%; background: var(--accent);
+    animation: wave 1.2s ease-in-out infinite;
+  }
+  .wave-dots span:nth-child(2) { animation-delay: 0.16s; }
+  .wave-dots span:nth-child(3) { animation-delay: 0.32s; }
+  @keyframes wave {
+    0%, 80%, 100% { opacity: 0.3; transform: translateY(0); }
+    40% { opacity: 1; transform: translateY(-2.5px); }
+  }
+
   .reasoning {
-    margin: 4px 0; border-left: 2px solid var(--border); padding-left: 8px; color: var(--muted); font-size: 12px;
+    margin: 4px 0 6px 0; border-left: 2px solid var(--border); padding-left: 8px; color: var(--muted); font-size: 12px;
+    max-width: 100%; overflow: hidden;
   }
   .reasoning summary { cursor: pointer; user-select: none; }
+  .reasoning pre {
+    margin: 4px 0 0 0; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
+    font-family: "Segoe UI", "Inter", system-ui, sans-serif; font-size: 12px; line-height: 1.45;
+    max-height: 220px; overflow-y: auto; overflow-x: hidden; color: var(--muted);
+  }
+  .md { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+  .md-committed > *:first-child, .md-tail > *:first-child { margin-top: 0; }
+  .md-committed > *:last-child, .md-tail > *:last-child { margin-bottom: 0; }
+  .md-tail { margin-top: 6px; }
+  .md-committed:empty + .md-tail { margin-top: 0; }
+
   .tool-card {
     border: 1px solid var(--border); border-radius: 7px; background: var(--bg-alt);
     margin: 5px 0; overflow: hidden; font-size: 12px;
@@ -100,7 +138,6 @@
   }
   .diff-btn:hover { border-color: var(--accent); }
 
-  /* Inline Antigravity-style Permission Card */
   .perm-card {
     border: 1px solid var(--accent); border-radius: 9px; background: var(--bg-alt);
     padding: 10px 12px; font-size: 12.5px; display: flex; flex-direction: column; gap: 7px;
@@ -134,10 +171,15 @@
   .perm-status.denied { color: var(--red); }
 
   .notice {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border);
     background: var(--bg-elev); color: var(--muted); font-size: 12px;
   }
   .notice.error { border-color: var(--red); color: var(--red); }
+  .retry-btn {
+    background: var(--accent); color: #fff; border: none; border-radius: 5px;
+    padding: 3px 9px; font-size: 11.5px; cursor: pointer; font-weight: 600; flex-shrink: 0;
+  }
   .md pre {
     position: relative; background: var(--bg-alt); border: 1px solid var(--border);
     border-radius: 8px; padding: 30px 12px 10px 12px; overflow-x: auto; margin: 8px 0;
@@ -157,7 +199,7 @@
   }
   .copy-btn:hover { color: var(--text); border-color: var(--accent); }
   .md a { color: var(--accent); }
-  .msg.assistant.streaming .md::after {
+  .msg.assistant.streaming .md-tail::after {
     content: "▍"; display: inline-block; margin-left: 2px; color: var(--accent);
     animation: blink 0.9s steps(2, start) infinite;
   }
@@ -198,7 +240,7 @@
       <circle cx="128" cy="42" r="6" fill="#e0f2fe"/>
     </svg>
     <h2>AVELIN CODE Agent</h2>
-    <p>Ask anything about your active project — read &amp; edit files, run PowerShell/CMD/Git Bash, push GitHub, deploy to Vercel/Cloudflare, or attach files &amp; images below.</p>
+    <p>Ask anything about your active project — read &amp; edit files, run PowerShell/CMD/Git Bash, push GitHub, build APKs/EXEs, or attach files &amp; images below.</p>
   </div>
 </div>
 <script>
@@ -207,8 +249,14 @@
   const msgNodes = {};
   const toolNodes = {};
   let planNode = null;
+  let userScrolledUp = false;
 
   marked.setOptions({ breaks: true, gfm: true });
+
+  window.addEventListener("scroll", () => {
+    const dist = document.body.scrollHeight - (window.innerHeight + window.scrollY);
+    userScrolledUp = dist > 90;
+  }, { passive: true });
 
   function hideEmpty() {
     const e = document.getElementById("empty-state");
@@ -216,26 +264,26 @@
   }
 
   function scrollBottom(force) {
-    const nearBottom = (window.innerHeight + window.scrollY) >= (document.body.scrollHeight - 200);
-    if (force || nearBottom) window.scrollTo(0, document.body.scrollHeight);
+    if (force) {
+      userScrolledUp = false;
+      window.scrollTo(0, document.body.scrollHeight);
+      return;
+    }
+    if (!userScrolledUp) {
+      window.scrollTo(0, document.body.scrollHeight);
+    }
   }
 
-  function renderMd(container, text) {
-    // Auto-close an unclosed fenced code block during live streaming so code renders nicely in real time
-    let mdText = text || "";
-    const fenceMatches = mdText.match(/```/g);
-    if (fenceMatches && fenceMatches.length % 2 === 1) {
-      mdText += "\n```";
-    }
-    const rawHtml = marked.parse(mdText);
-    container.innerHTML = DOMPurify.sanitize(rawHtml);
+  function enhanceCodeBlocks(container, highlight) {
     container.querySelectorAll("pre").forEach((pre) => {
+      if (pre.dataset.enhanced) return;
+      pre.dataset.enhanced = "1";
       const code = pre.querySelector("code");
       let lang = "code";
       if (code) {
         const cls = Array.from(code.classList).find(c => c.startsWith("language-"));
         if (cls) lang = cls.replace("language-", "");
-        if (window.hljs) {
+        if (highlight && window.hljs) {
           try { hljs.highlightElement(code); } catch (e) {}
         }
       }
@@ -257,6 +305,66 @@
     });
   }
 
+  function renderHtmlFragment(mdText, highlight) {
+    let txt = mdText || "";
+    const fences = txt.match(/```/g);
+    if (fences && fences.length % 2 === 1) txt += "\n```";
+    const tmp = document.createElement("div");
+    tmp.innerHTML = DOMPurify.sanitize(marked.parse(txt));
+    enhanceCodeBlocks(tmp, highlight);
+    return tmp;
+  }
+
+  // Incremental block-level Markdown streaming:
+  // Completed top-level blocks (separated by blank lines outside code fences) are committed ONCE
+  // and NEVER re-rendered or re-highlighted, eliminating flicker and layout shifts.
+  function findSafeCommitBoundary(text, committedLen) {
+    const slice = text.slice(committedLen);
+    if (!slice.includes("\n\n")) return -1;
+    let inFence = false;
+    let pos = 0;
+    let lastSafe = -1;
+    const lines = slice.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i];
+      if (ln.trim().startsWith("```")) inFence = !inFence;
+      pos += ln.length + 1;
+      if (!inFence && ln === "" && i < lines.length - 1) {
+        lastSafe = committedLen + pos;
+      }
+    }
+    return lastSafe;
+  }
+
+  function flushMessageIncremental(m, isFinal) {
+    if (isFinal) {
+      const rem = m.text.slice(m.committedLen);
+      if (rem) {
+        const frag = renderHtmlFragment(rem, true);
+        while (frag.firstChild) m.mdCommitted.appendChild(frag.firstChild);
+        m.committedLen = m.text.length;
+      }
+      m.mdTail.innerHTML = "";
+      return;
+    }
+    const boundary = findSafeCommitBoundary(m.text, m.committedLen);
+    if (boundary > m.committedLen) {
+      const doneChunk = m.text.slice(m.committedLen, boundary);
+      const frag = renderHtmlFragment(doneChunk, true);
+      while (frag.firstChild) m.mdCommitted.appendChild(frag.firstChild);
+      m.committedLen = boundary;
+    }
+    const tailText = m.text.slice(m.committedLen);
+    if (tailText) {
+      // Render active tail block smoothly without re-highlighting committed blocks
+      const frag = renderHtmlFragment(tailText, false);
+      m.mdTail.innerHTML = "";
+      while (frag.firstChild) m.mdTail.appendChild(frag.firstChild);
+    } else {
+      m.mdTail.innerHTML = "";
+    }
+  }
+
   function esc(s) {
     return String(s || "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
   }
@@ -273,6 +381,7 @@
       for (const k in msgNodes) delete msgNodes[k];
       for (const k in toolNodes) delete toolNodes[k];
       planNode = null;
+      userScrolledUp = false;
     },
     addUser(text) {
       hideEmpty();
@@ -281,7 +390,8 @@
       div.className = "msg user";
       const body = document.createElement("div");
       body.className = "md";
-      renderMd(body, text);
+      const frag = renderHtmlFragment(text, true);
+      while (frag.firstChild) body.appendChild(frag.firstChild);
       div.appendChild(body);
       feed.appendChild(div);
       scrollBottom(true);
@@ -290,30 +400,56 @@
       hideEmpty();
       const div = document.createElement("div");
       div.className = "msg assistant streaming";
-      div.innerHTML = `<div class="msg-head"><span class="badge">${esc(agent || "agent")}</span><span>${esc(model || "")}</span></div>
+      div.innerHTML = `
+        <div class="msg-head">
+          <div class="msg-head-left"><span class="badge">${esc(agent || "agent")}</span><span class="head-model">${esc(model || "")}</span></div>
+          <span class="msg-metrics"></span>
+        </div>
+        <div class="state-pill"><span class="wave-dots"><span></span><span></span><span></span></span><span class="state-label">Connecting…</span></div>
         <details class="reasoning" style="display:none"><summary>Thinking</summary><pre></pre></details>
-        <div class="md"></div>
+        <div class="md"><div class="md-committed"></div><div class="md-tail"></div></div>
         <div class="tools"></div>`;
       feed.appendChild(div);
       msgNodes[msgId] = {
-        root: div, text: "", reasoning: "", raf: 0, streamTools: {},
-        md: div.querySelector(".md"),
+        root: div, text: "", committedLen: 0, reasoning: "", raf: 0, streamTools: {},
+        statePill: div.querySelector(".state-pill"),
+        stateLabel: div.querySelector(".state-label"),
+        metrics: div.querySelector(".msg-metrics"),
+        mdCommitted: div.querySelector(".md-committed"),
+        mdTail: div.querySelector(".md-tail"),
         thinkBox: div.querySelector(".reasoning"),
         thinkPre: div.querySelector(".reasoning pre"),
         tools: div.querySelector(".tools"),
-        headModel: div.querySelector(".msg-head span:last-child"),
+        headModel: div.querySelector(".head-model"),
       };
       scrollBottom(false);
+    },
+    setAgentState(msgId, state, label) {
+      const m = msgNodes[msgId];
+      if (!m) return;
+      if (state === "streaming") {
+        m.statePill.classList.add("hidden");
+      } else {
+        m.statePill.classList.remove("hidden");
+        m.stateLabel.textContent = label || state;
+      }
+    },
+    setTTFT(msgId, ttftMs, model) {
+      const m = msgNodes[msgId];
+      if (!m) return;
+      if (model) m.headModel.textContent = model;
+      m.metrics.textContent = `TTFT ${(ttftMs / 1000).toFixed(2)}s`;
     },
     appendText(msgId, delta) {
       const m = msgNodes[msgId];
       if (!m) return;
+      m.statePill.classList.add("hidden");
       if (m.thinkBox.open) m.thinkBox.open = false;
       m.text += delta;
       if (!m.raf) {
         m.raf = requestAnimationFrame(() => {
           m.raf = 0;
-          renderMd(m.md, m.text);
+          flushMessageIncremental(m, false);
           scrollBottom(false);
         });
       }
@@ -325,41 +461,46 @@
       m.thinkBox.style.display = "block";
       if (!m.text) m.thinkBox.open = true;
       m.thinkPre.textContent = m.reasoning;
+      m.thinkPre.scrollTop = m.thinkPre.scrollHeight;
       scrollBottom(false);
     },
     appendToolArgDelta(msgId, index, name, delta) {
       const m = msgNodes[msgId];
       if (!m) return;
+      m.statePill.classList.add("hidden");
       if (m.thinkBox.open) m.thinkBox.open = false;
       let st = m.streamTools[index];
       if (!st) {
         const box = document.createElement("div");
         box.className = "stream-tool live";
-        box.innerHTML = `<div class="stream-tool-head"><span class="dot"></span><span class="st-name">Generating ${esc(name || "code")}…</span></div><pre></pre>`;
+        box.innerHTML = `<div class="stream-tool-head"><span class="dot"></span><span class="st-name">Writing ${esc(name || "code")}…</span></div><pre></pre>`;
         m.tools.appendChild(box);
         st = { box, head: box.querySelector(".st-name"), pre: box.querySelector("pre"), raw: "" };
         m.streamTools[index] = st;
       }
       if (name) st.head.textContent = `Writing ${name}…`;
       st.raw += delta;
-      // Show readable unescaped code preview when writing file content
       const preview = st.raw.replace(/\\n/g, "\n").replace(/\\t/g, "  ").replace(/\\"/g, '"');
       st.pre.textContent = preview.length > 6000 ? "…\n" + preview.slice(-6000) : preview;
       st.pre.scrollTop = st.pre.scrollHeight;
       scrollBottom(false);
     },
-    endAssistant(msgId, model) {
+    endAssistant(msgId, model, ttftMs, totalMs, interrupted) {
       const m = msgNodes[msgId];
       if (!m) return;
       if (m.raf) { cancelAnimationFrame(m.raf); m.raf = 0; }
       m.root.classList.remove("streaming");
+      m.statePill.classList.add("hidden");
       if (m.thinkBox.open) m.thinkBox.open = false;
-      for (const k in m.streamTools) {
-        m.streamTools[k].box.remove();
-      }
+      for (const k in m.streamTools) m.streamTools[k].box.remove();
       m.streamTools = {};
-      if (m.text) renderMd(m.md, m.text);
+      if (m.text) flushMessageIncremental(m, true);
       if (model) m.headModel.textContent = model;
+      const parts = [];
+      if (typeof ttftMs === "number") parts.push(`TTFT ${(ttftMs / 1000).toFixed(2)}s`);
+      if (typeof totalMs === "number" && totalMs > 0) parts.push(`${(totalMs / 1000).toFixed(1)}s`);
+      if (interrupted) parts.push("stopped");
+      if (parts.length) m.metrics.textContent = parts.join(" • ");
       scrollBottom(false);
     },
     addToolStart(callId, name, argsObj, msgId) {
@@ -465,11 +606,20 @@
       feed.appendChild(card);
       scrollBottom(true);
     },
-    addNotice(text, level) {
+    addNotice(text, level, canRetry) {
       hideEmpty();
       const div = document.createElement("div");
       div.className = "notice " + (level || "");
-      div.textContent = text;
+      const span = document.createElement("span");
+      span.textContent = text;
+      div.appendChild(span);
+      if (canRetry) {
+        const btn = document.createElement("button");
+        btn.className = "retry-btn";
+        btn.textContent = "Retry";
+        btn.onclick = () => { btn.remove(); if (bridge) bridge.retryLast(); };
+        div.appendChild(btn);
+      }
       feed.appendChild(div);
       scrollBottom(false);
     },

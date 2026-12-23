@@ -25,6 +25,7 @@ from avelin.ui.web_bridge import create_web_view
 class _ChatBridge(QObject):
     permission_resolved = Signal(str, str)
     diff_requested = Signal(int)
+    retry_requested = Signal()
 
     @Slot(str)
     def copyText(self, text: str) -> None:
@@ -37,6 +38,10 @@ class _ChatBridge(QObject):
     @Slot(int)
     def openFileChangeDiff(self, change_id: int) -> None:
         self.diff_requested.emit(change_id)
+
+    @Slot()
+    def retryLast(self) -> None:
+        self.retry_requested.emit()
 
 
 class _PromptInput(QPlainTextEdit):
@@ -152,6 +157,7 @@ class ChatPanel(QWidget):
     focus_mode_toggled = Signal()
     permission_resolved = Signal(str, str)         # req_id, choice
     open_file_change_diff = Signal(int)            # change_id
+    retry_requested = Signal()
 
     def __init__(self, services, parent=None):
         super().__init__(parent)
@@ -161,6 +167,14 @@ class ChatPanel(QWidget):
         self._pending_js: list[str] = []
         self._cwd = services.settings.get("last_project") or os.getcwd()
         self._attachments: list[str] = []
+        # 60fps delta batching buffers (prevents Qt->Chromium IPC flood during fast token streams)
+        self._buf_text: dict[str, str] = {}
+        self._buf_reason: dict[str, str] = {}
+        self._buf_tool_arg: dict[tuple[str, int, str], str] = {}
+        self._flush_timer = QTimer(self)
+        self._flush_timer.setSingleShot(True)
+        self._flush_timer.setInterval(16)
+        self._flush_timer.timeout.connect(self._flush_deltas)
         self.setAcceptDrops(True)
 
         layout = QVBoxLayout(self)
@@ -221,6 +235,7 @@ class ChatPanel(QWidget):
         self.bridge = _ChatBridge(self)
         self.bridge.permission_resolved.connect(self.permission_resolved.emit)
         self.bridge.diff_requested.connect(self.open_file_change_diff.emit)
+        self.bridge.retry_requested.connect(self.retry_requested.emit)
         self.web, self._channel = create_web_view("chat.html", self.bridge, self, bg_color=bg)
         self.web.loadFinished.connect(self._on_loaded)
         layout.addWidget(self.web, 1)
@@ -625,19 +640,58 @@ class ChatPanel(QWidget):
     def add_user_message(self, text: str) -> None:
         self._js(f"window.avelinChat && window.avelinChat.addUser({json.dumps(text)});")
 
+    def _flush_deltas(self) -> None:
+        if not (self._buf_text or self._buf_reason or self._buf_tool_arg):
+            return
+        stmts: list[str] = []
+        for mid, txt in self._buf_text.items():
+            stmts.append(f"window.avelinChat.appendText({json.dumps(mid)}, {json.dumps(txt)});")
+        self._buf_text.clear()
+        for mid, txt in self._buf_reason.items():
+            stmts.append(f"window.avelinChat.appendReasoning({json.dumps(mid)}, {json.dumps(txt)});")
+        self._buf_reason.clear()
+        for (mid, idx, name), txt in self._buf_tool_arg.items():
+            stmts.append(f"window.avelinChat.appendToolArgDelta({json.dumps(mid)}, {idx}, {json.dumps(name)}, {json.dumps(txt)});")
+        self._buf_tool_arg.clear()
+        if stmts:
+            self._js("\n".join(stmts))
+
     def handle_agent_event(self, kind: str, data: dict) -> None:
+        if kind == "text_delta":
+            mid = data["msg_id"]
+            self._buf_text[mid] = self._buf_text.get(mid, "") + data["text"]
+            if not self._flush_timer.isActive():
+                self._flush_timer.start()
+            return
+        if kind == "reasoning_delta":
+            mid = data["msg_id"]
+            self._buf_reason[mid] = self._buf_reason.get(mid, "") + data["text"]
+            if not self._flush_timer.isActive():
+                self._flush_timer.start()
+            return
+        if kind == "tool_arg_delta":
+            key = (data["msg_id"], int(data.get("index", 0)), data.get("name", ""))
+            self._buf_tool_arg[key] = self._buf_tool_arg.get(key, "") + data.get("text", "")
+            if not self._flush_timer.isActive():
+                self._flush_timer.start()
+            return
+
+        # Flush any buffered deltas before structural events so order is strictly preserved
+        self._flush_deltas()
+
         if kind == "assistant_start":
             self._js(f"window.avelinChat.startAssistant({json.dumps(data['msg_id'])}, "
                      f"{json.dumps(data.get('agent', 'agent'))}, {json.dumps(data.get('model', ''))});")
-        elif kind == "text_delta":
-            self._js(f"window.avelinChat.appendText({json.dumps(data['msg_id'])}, {json.dumps(data['text'])});")
-        elif kind == "reasoning_delta":
-            self._js(f"window.avelinChat.appendReasoning({json.dumps(data['msg_id'])}, {json.dumps(data['text'])});")
-        elif kind == "tool_arg_delta":
-            self._js(f"window.avelinChat.appendToolArgDelta({json.dumps(data['msg_id'])}, "
-                     f"{int(data.get('index', 0))}, {json.dumps(data.get('name', ''))}, {json.dumps(data.get('text', ''))});")
+        elif kind == "agent_state":
+            self._js(f"window.avelinChat.setAgentState({json.dumps(data['msg_id'])}, "
+                     f"{json.dumps(data.get('state', ''))}, {json.dumps(data.get('label', ''))});")
+        elif kind == "ttft":
+            self._js(f"window.avelinChat.setTTFT({json.dumps(data['msg_id'])}, "
+                     f"{int(data.get('ttft_ms', 0))}, {json.dumps(data.get('model', ''))});")
         elif kind == "assistant_end":
-            self._js(f"window.avelinChat.endAssistant({json.dumps(data['msg_id'])}, {json.dumps(data.get('model', ''))});")
+            self._js(f"window.avelinChat.endAssistant({json.dumps(data['msg_id'])}, "
+                     f"{json.dumps(data.get('model', ''))}, {json.dumps(data.get('ttft_ms'))}, "
+                     f"{json.dumps(data.get('total_ms'))}, {json.dumps(bool(data.get('interrupted')))});")
         elif kind == "tool_start":
             self._js(f"window.avelinChat.addToolStart({json.dumps(data['call_id'])}, "
                      f"{json.dumps(data['name'])}, {json.dumps(data.get('args', {}))}, "
@@ -652,7 +706,8 @@ class ChatPanel(QWidget):
         elif kind == "file_changed":
             self._js(f"window.avelinChat && window.avelinChat.addFileChange({json.dumps(data)});")
         elif kind == "notice":
-            self._js(f"window.avelinChat.addNotice({json.dumps(data['text'])}, {json.dumps(data.get('level', ''))});")
+            self._js(f"window.avelinChat.addNotice({json.dumps(data['text'])}, "
+                     f"{json.dumps(data.get('level', ''))}, {json.dumps(bool(data.get('retry')))});")
 
     def load_conversation_messages(self, rows: list[dict]) -> None:
         self.clear_feed()

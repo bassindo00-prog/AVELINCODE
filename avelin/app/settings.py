@@ -63,6 +63,18 @@ DEFAULTS: dict[str, Any] = {
         "custom_instructions": "",
     },
     "window": {},
+    "updates": {
+        "auto_check": True,
+        "auto_download": False,
+        "notify_before_install": True,
+        "install_on_restart": True,
+        "channel": "stable",          # stable | beta
+        "last_checked": "",
+        "skipped_version": "",
+        "pending_installer": "",
+        "pending_version": "",
+        "pending_sha256": "",
+    },
 }
 
 

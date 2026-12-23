@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 import uuid
 from typing import Callable, Optional
 
@@ -117,6 +118,32 @@ def compact_messages(messages: list[dict], budget: int) -> list[dict]:
     return head + [note] + body
 
 
+TOOL_ACTIVITY_LABELS = {
+    "read_file": "Reading Files",
+    "list_directory": "Reading Files",
+    "file_info": "Reading Files",
+    "project_overview": "Reading Files",
+    "search_files": "Searching",
+    "grep": "Searching",
+    "write_file": "Editing Files",
+    "edit_file": "Editing Files",
+    "delete_path": "Editing Files",
+    "move_path": "Editing Files",
+    "create_directory": "Editing Files",
+    "run_command": "Running Command",
+    "start_process": "Running Command",
+    "read_process_output": "Running Command",
+    "send_process_input": "Running Command",
+    "stop_process": "Running Command",
+    "git": "Running Git",
+    "android_build": "Building Android App",
+    "windows_build": "Building Windows App",
+    "build_env_check": "Checking Build Environment",
+    "integration_call": "Using Integration",
+    "integrations_status": "Checking Integrations",
+}
+
+
 class AgentEngine:
     def __init__(self, services, emit: Callable[[str, dict], None]):
         self.services = services
@@ -151,23 +178,47 @@ class AgentEngine:
             if not native:
                 send = to_prompt_mode(send)
             msg_id = uuid.uuid4().hex
+            t_req = time.perf_counter()
+            ttft_ms: Optional[int] = None
+            state = "connecting"
             self.emit("assistant_start", {"msg_id": msg_id, "agent": agent_label, "step": step,
                                           "model": f"{chain[0].model}"})
+            self.emit("agent_state", {"msg_id": msg_id, "state": "connecting", "label": "Connecting…"})
             text, reasoning, calls = "", "", []
             used: Optional[ModelRef] = None
+            interrupted = False
             try:
                 async for ref, ev in pm.stream(chain, send, specs if native else [], temperature, max_tokens,
                                                on_notice=lambda t: self.emit("notice", {"text": t, "level": "warn"})):
                     used = ref
                     if self.cancelled:
+                        interrupted = True
                         raise AgentCancelled()
                     if isinstance(ev, TextDelta):
+                        if ttft_ms is None:
+                            ttft_ms = int((time.perf_counter() - t_req) * 1000)
+                            self.emit("ttft", {"msg_id": msg_id, "ttft_ms": ttft_ms, "model": ref.model})
+                        if state != "streaming":
+                            state = "streaming"
+                            self.emit("agent_state", {"msg_id": msg_id, "state": "streaming", "label": "Generating Response"})
                         text += ev.text
                         self.emit("text_delta", {"msg_id": msg_id, "text": ev.text})
                     elif isinstance(ev, ReasoningDelta):
+                        if ttft_ms is None:
+                            ttft_ms = int((time.perf_counter() - t_req) * 1000)
+                            self.emit("ttft", {"msg_id": msg_id, "ttft_ms": ttft_ms, "model": ref.model})
+                        if state != "thinking":
+                            state = "thinking"
+                            self.emit("agent_state", {"msg_id": msg_id, "state": "thinking", "label": "Thinking"})
                         reasoning += ev.text
                         self.emit("reasoning_delta", {"msg_id": msg_id, "text": ev.text})
                     elif isinstance(ev, ToolCallArgDelta):
+                        if ttft_ms is None:
+                            ttft_ms = int((time.perf_counter() - t_req) * 1000)
+                            self.emit("ttft", {"msg_id": msg_id, "ttft_ms": ttft_ms, "model": ref.model})
+                        if state != "streaming":
+                            state = "streaming"
+                            self.emit("agent_state", {"msg_id": msg_id, "state": "streaming", "label": "Generating Code"})
                         self.emit("tool_arg_delta", {"msg_id": msg_id, "index": ev.index,
                                                      "name": ev.name, "text": ev.delta})
                     elif isinstance(ev, ToolCallsEvent):
@@ -177,8 +228,20 @@ class AgentEngine:
                                             "input": ev.input_tokens, "output": ev.output_tokens, "cost": ev.cost})
                     elif isinstance(ev, DoneEvent):
                         pass
+            except (asyncio.CancelledError, AgentCancelled):
+                interrupted = True
+                if text.strip():
+                    persist({"role": "assistant", "content": text + "\n\n_(Stopped)_", "agent": agent_label})
+                raise AgentCancelled()
             finally:
-                self.emit("assistant_end", {"msg_id": msg_id, "model": used.model if used else ""})
+                total_ms = int((time.perf_counter() - t_req) * 1000)
+                self.emit("assistant_end", {
+                    "msg_id": msg_id,
+                    "model": used.model if used else "",
+                    "ttft_ms": ttft_ms,
+                    "total_ms": total_ms,
+                    "interrupted": interrupted,
+                })
             if not native:
                 calls = parse_prompt_tool_calls(text)
                 if calls:
@@ -200,6 +263,8 @@ class AgentEngine:
                         persist(m)
                     raise AgentCancelled()
                 ctx.current_call_id = call.id
+                act_label = TOOL_ACTIVITY_LABELS.get(call.name, f"Using {call.name}")
+                self.emit("agent_state", {"msg_id": msg_id, "state": "using_tools", "label": act_label})
                 self.emit("tool_start", {"call_id": call.id, "name": call.name, "args": call.arguments,
                                          "agent": agent_label, "msg_id": msg_id})
                 try:

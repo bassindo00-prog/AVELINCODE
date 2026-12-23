@@ -587,6 +587,9 @@ class GitTab(QWidget):
 class LeftSidebar(QWidget):
     """Far-left Activity Bar (44px) + Primary Sidebar stack."""
     open_settings_requested = Signal()
+    open_integrations_requested = Signal()
+    open_build_studio_requested = Signal()
+    explorer_activated = Signal()
 
     def __init__(self, services, parent=None):
         super().__init__(parent)
@@ -627,6 +630,23 @@ class LeftSidebar(QWidget):
             self._act_buttons.append((btn, ico))
             al.addWidget(btn)
 
+        al.addSpacing(8)
+        self.integrations_btn = QToolButton()
+        self.integrations_btn.setObjectName("IconBtn")
+        self.integrations_btn.setIconSize(QSize(18, 18))
+        self.integrations_btn.setFixedSize(34, 34)
+        self.integrations_btn.setToolTip("Integrations (Gmail, Drive, Hostinger, Canva, YouTube)")
+        self.integrations_btn.clicked.connect(self.open_integrations_requested.emit)
+        al.addWidget(self.integrations_btn)
+
+        self.build_btn = QToolButton()
+        self.build_btn.setObjectName("IconBtn")
+        self.build_btn.setIconSize(QSize(18, 18))
+        self.build_btn.setFixedSize(34, 34)
+        self.build_btn.setToolTip("Build Studio (Android APK/AAB & Windows EXE/Setup)")
+        self.build_btn.clicked.connect(self.open_build_studio_requested.emit)
+        al.addWidget(self.build_btn)
+
         al.addStretch(1)
         self.settings_btn = QToolButton()
         self.settings_btn.setObjectName("IconBtn")
@@ -656,6 +676,8 @@ class LeftSidebar(QWidget):
         btn = self._btn_group.button(index)
         if btn:
             btn.setChecked(True)
+        if index == 0:
+            self.explorer_activated.emit()
         if index == 3:
             self.history.refresh()
 
@@ -663,4 +685,6 @@ class LeftSidebar(QWidget):
         col = palette(theme)["text"]
         for btn, ico in self._act_buttons:
             btn.setIcon(lucide_icon(ico, col, 18))
+        self.integrations_btn.setIcon(lucide_icon("plug", col, 18))
+        self.build_btn.setIcon(lucide_icon("package", col, 18))
         self.settings_btn.setIcon(lucide_icon("settings", col, 18))

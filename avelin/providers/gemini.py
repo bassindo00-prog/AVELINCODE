@@ -5,8 +5,8 @@ import json
 from typing import AsyncIterator
 
 from avelin.providers.base import (
-    DoneEvent, ProviderAdapter, ProviderError, ReasoningDelta, TextDelta, ToolCall, ToolCallsEvent,
-    UsageEvent, iter_sse, new_call_id, sanitize_schema,
+    DoneEvent, ModelInfo, ProviderAdapter, ProviderError, ReasoningDelta, TextDelta, ToolCall,
+    ToolCallsEvent, UsageEvent, iter_sse, new_call_id, sanitize_schema,
 )
 
 
@@ -110,8 +110,9 @@ class GeminiAdapter(ProviderAdapter):
                     yield ToolCallsEvent(calls)
                 yield DoneEvent("tool_calls" if calls else finish)
 
-    async def list_models(self) -> list[str]:
-        out: list[str] = []
+    async def list_models_detailed(self) -> list[ModelInfo]:
+        out: list[ModelInfo] = []
+        seen: set[str] = set()
         token = ""
         async with self.client(60) as client:
             for _ in range(10):
@@ -120,9 +121,36 @@ class GeminiAdapter(ProviderAdapter):
                 await self.raise_for_status(resp)
                 data = resp.json()
                 for m in data.get("models", []):
-                    if "generateContent" in m.get("supportedGenerationMethods", []):
-                        out.append(m["name"].removeprefix("models/"))
+                    methods = m.get("supportedGenerationMethods") or []
+                    if "generateContent" not in methods:
+                        continue
+                    mid = (m.get("name") or "").removeprefix("models/")
+                    if not mid or mid in seen:
+                        continue
+                    seen.add(mid)
+                    low = mid.lower()
+                    # Multimodal/vision & tool support based on official Gemini model families
+                    is_embed = "embedding" in low or "aqa" in low
+                    supports_vision = not is_embed and any(
+                        k in low for k in ("gemini-1.5", "gemini-2", "gemini-3", "gemini-exp", "vision", "flash", "pro")
+                    )
+                    supports_tools = not is_embed and ("gemini" in low)
+                    out.append(ModelInfo(
+                        id=mid,
+                        display_name=m.get("displayName") or mid,
+                        description=(m.get("description") or "")[:300],
+                        input_limit=int(m.get("inputTokenLimit") or 0),
+                        output_limit=int(m.get("outputTokenLimit") or 0),
+                        supports_text=True,
+                        supports_vision=supports_vision,
+                        supports_tools=supports_tools,
+                        available=True,
+                    ))
                 token = data.get("nextPageToken", "")
                 if not token:
                     break
-        return sorted(set(out))
+        out.sort(key=lambda x: x.id)
+        return out
+
+    async def list_models(self) -> list[str]:
+        return [m.id for m in await self.list_models_detailed()]

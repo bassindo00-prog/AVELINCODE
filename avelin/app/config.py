@@ -36,6 +36,10 @@ DB_PATH = DATA_DIR / "avelin.db"
 SETTINGS_PATH = DATA_DIR / "settings.json"
 LOG_DIR = DATA_DIR / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
+UPDATES_DIR = DATA_DIR / "updates"
+UPDATES_DIR.mkdir(parents=True, exist_ok=True)
+BACKUPS_DIR = DATA_DIR / "backups"
+BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
 SECRETS_FALLBACK_PATH = DATA_DIR / "secrets.bin"
 
 # Paths that are considered "system" and always require confirmation to modify.

@@ -6,11 +6,11 @@ import os
 import traceback
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMainWindow,
-    QMessageBox, QPushButton, QSplitter, QToolButton, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QSplitter, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from avelin import __app_name__, __version__
@@ -19,11 +19,13 @@ from avelin.agent.engine import AgentCancelled
 from avelin.agent.orchestrator import AgentOrchestrator
 from avelin.core.permissions import PermissionRequest
 from avelin.files import file_manager as fm
+from avelin.ui.build_studio_panel import BuildStudioPanel
 from avelin.ui.chat_panel import ChatPanel
 from avelin.ui.dialogs import SettingsDialog
 from avelin.ui.editor_panel import EditorPanel
 from avelin.ui.folder_picker import NewProjectDialog
 from avelin.ui.icons import lucide_icon
+from avelin.ui.integrations_panel import IntegrationsPanel
 from avelin.ui.sidebar_left import LeftSidebar
 from avelin.ui.terminal_panel import TerminalPanel
 from avelin.ui.theme import build_qss, build_qt_palette, palette
@@ -33,6 +35,7 @@ class MainWindow(QMainWindow):
     agent_event = Signal(str, dict)
     permission_requested = Signal(object, object)  # PermissionRequest, asyncio.Future
     agent_finished = Signal(str)                   # error message or ""
+    update_check_done = Signal(object)             # UpdateCheckResult
 
     def __init__(self, services):
         super().__init__()
@@ -43,6 +46,8 @@ class MainWindow(QMainWindow):
             self._cwd = os.path.expanduser("~")
         self._conv_id: Optional[int] = None
         self._orchestrator: Optional[AgentOrchestrator] = None
+        self._agent_future = None
+        self._last_request: Optional[tuple[str, str, list]] = None
         self._pending_permissions: dict[str, asyncio.Future] = {}
         self._agent_focus_mode = False
         self._session_tokens = 0
@@ -54,6 +59,7 @@ class MainWindow(QMainWindow):
         self.agent_event.connect(self._handle_agent_event)
         self.permission_requested.connect(self._handle_permission_request)
         self.agent_finished.connect(self._handle_agent_finished)
+        self.update_check_done.connect(self._on_auto_update_result)
         self.services.permissions.confirm_callback = self._confirm_from_agent
 
         self._build_ui()
@@ -62,6 +68,8 @@ class MainWindow(QMainWindow):
         self._restore_geometry()
 
         self.open_project(self._cwd, init_terminal=True)
+        if self.services.settings.get("updates.auto_check", True):
+            QTimer.singleShot(3000, self._auto_check_updates)
 
     # ----------------------------------------------------------------- layout
     def _build_ui(self) -> None:
@@ -132,14 +140,21 @@ class MainWindow(QMainWindow):
         root_vbox.addWidget(header)
 
         # 3-Column Antigravity IDE Layout:
-        # [Activity Bar + Left Sidebar] | [Editor / Welcome + Terminal] | [Unified AI Agent Panel]
+        # [Activity Bar + Left Sidebar] | [Editor / Integrations / Build Studio + Terminal] | [Unified AI Agent Panel]
         self.left_sidebar = LeftSidebar(self.services, self)
         self.editor_panel = EditorPanel(self.services, self)
+        self.integrations_panel = IntegrationsPanel(self.services, self)
+        self.build_studio_panel = BuildStudioPanel(self.services, self)
+        self.center_pages = QStackedWidget()
+        self.center_pages.addWidget(self.editor_panel)
+        self.center_pages.addWidget(self.integrations_panel)
+        self.center_pages.addWidget(self.build_studio_panel)
+
         self.terminal_panel = TerminalPanel(self.services, self)
         self.chat_panel = ChatPanel(self.services, self)
 
         self.center_split = QSplitter(Qt.Orientation.Vertical)
-        self.center_split.addWidget(self.editor_panel)
+        self.center_split.addWidget(self.center_pages)
         self.center_split.addWidget(self.terminal_panel)
         self.center_split.setCollapsible(0, False)
         self.center_split.setCollapsible(1, True)
@@ -160,16 +175,30 @@ class MainWindow(QMainWindow):
         # Status bar
         sb = self.statusBar()
         self.sb_project = QLabel()
+        self.sb_update = QPushButton()
+        self.sb_update.setFlat(True)
+        self.sb_update.setVisible(False)
+        self.sb_update.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sb_update.setStyleSheet(
+            "QPushButton { color: #38bdf8; font-weight: 600; padding: 0 8px; border: none; }"
+            "QPushButton:hover { text-decoration: underline; }"
+        )
+        self.sb_update.clicked.connect(lambda: self.open_settings(10))
         self.sb_agent = QLabel("Agent: idle")
         self.sb_cursor = QLabel("Ln 1, Col 1")
         self.sb_usage = QLabel("Tokens: 0")
         sb.addWidget(self.sb_project, 1)
+        sb.addPermanentWidget(self.sb_update)
         sb.addPermanentWidget(self.sb_agent)
         sb.addPermanentWidget(self.sb_cursor)
         sb.addPermanentWidget(self.sb_usage)
 
         # Connect Left Sidebar signals
         self.left_sidebar.open_settings_requested.connect(lambda: self.open_settings(0))
+        self.left_sidebar.open_integrations_requested.connect(self._show_integrations)
+        self.left_sidebar.open_build_studio_requested.connect(self._show_build_studio)
+        self.left_sidebar.explorer_activated.connect(lambda: self.center_pages.setCurrentIndex(0))
+        self.build_studio_panel.project_created.connect(lambda p: self.open_project(p, False))
         self.left_sidebar.explorer.open_file_requested.connect(self._open_file_in_editor)
         self.left_sidebar.explorer.attach_to_chat_requested.connect(lambda p: self.chat_panel.add_paths([p]))
         self.left_sidebar.explorer.open_in_terminal_requested.connect(
@@ -202,6 +231,7 @@ class MainWindow(QMainWindow):
         self.chat_panel.focus_mode_toggled.connect(self._toggle_agent_focus_mode)
         self.chat_panel.permission_resolved.connect(self._on_permission_resolved)
         self.chat_panel.open_file_change_diff.connect(self._open_db_change_diff)
+        self.chat_panel.retry_requested.connect(self._retry_last)
 
     def _build_menu_bar(self) -> None:
         mb = self.menuBar()
@@ -278,6 +308,13 @@ class MainWindow(QMainWindow):
         a_focus = QAction("Toggle Agent Focus Mode", self)
         a_focus.triggered.connect(self._toggle_agent_focus_mode); m_view.addAction(a_focus)
         m_view.addSeparator()
+        a_int = QAction("Integrations", self)
+        a_int.triggered.connect(self._show_integrations); m_view.addAction(a_int)
+        a_bs = QAction("Build Studio (Android & Windows)", self)
+        a_bs.triggered.connect(self._show_build_studio); m_view.addAction(a_bs)
+        a_edv = QAction("Code Editor", self)
+        a_edv.triggered.connect(lambda: self.center_pages.setCurrentIndex(0)); m_view.addAction(a_edv)
+        m_view.addSeparator()
         a_theme = QAction("Toggle Dark / Light Theme", self)
         a_theme.triggered.connect(self._toggle_theme); m_view.addAction(a_theme)
 
@@ -297,11 +334,15 @@ class MainWindow(QMainWindow):
         m_agent.addAction(a_hist)
 
         a_perms = QAction("Agent Permissions…", self)
-        a_perms.triggered.connect(lambda: self.open_settings(6))
+        a_perms.triggered.connect(lambda: self.open_settings(8))
         m_agent.addAction(a_perms)
 
         # HELP
         m_help = mb.addMenu("&Help")
+        a_upd = QAction("Check for Updates…", self)
+        a_upd.triggered.connect(lambda: self.open_settings(10))
+        m_help.addAction(a_upd)
+        m_help.addSeparator()
         a_docs = QAction("Documentation", self); a_docs.triggered.connect(self._show_docs); m_help.addAction(a_docs)
         a_about = QAction("About AVELIN CODE", self); a_about.triggered.connect(self._show_about); m_help.addAction(a_about)
 
@@ -387,6 +428,7 @@ class MainWindow(QMainWindow):
         self._deny_all_pending_permissions()
         if self._orchestrator:
             self._orchestrator.cancel()
+        self.services.updater.apply_pending_on_exit()
         self.services.shutdown()
         super().closeEvent(event)
 
@@ -444,14 +486,29 @@ class MainWindow(QMainWindow):
         if ok and pick:
             self._open_file_in_editor(os.path.join(self._cwd, pick))
 
+    def _show_integrations(self) -> None:
+        if self._agent_focus_mode:
+            self._toggle_agent_focus_mode()
+        self.integrations_panel.refresh()
+        self.center_pages.setCurrentIndex(1)
+
+    def _show_build_studio(self) -> None:
+        if self._agent_focus_mode:
+            self._toggle_agent_focus_mode()
+        self.build_studio_panel.set_cwd(self._cwd)
+        self.build_studio_panel.refresh_history()
+        self.center_pages.setCurrentIndex(2)
+
     def _open_file_in_editor(self, path: str) -> None:
         if self._agent_focus_mode:
             self._toggle_agent_focus_mode()
+        self.center_pages.setCurrentIndex(0)
         self.editor_panel.open_file(path)
 
     def _open_diff_in_editor(self, key: str, title: str, path: str, orig: str, mod: str) -> None:
         if self._agent_focus_mode:
             self._toggle_agent_focus_mode()
+        self.center_pages.setCurrentIndex(0)
         self.editor_panel.open_diff(key, title, path, orig, mod)
 
     def open_project(self, path: str, init_terminal: bool = False) -> None:
@@ -467,6 +524,7 @@ class MainWindow(QMainWindow):
         self.left_sidebar.git.set_cwd(self._cwd)
         self.left_sidebar.history.set_cwd(self._cwd)
         self.editor_panel.refresh_recent_projects()
+        self.build_studio_panel.set_cwd(self._cwd)
         self.chat_panel.set_workspace(self._cwd)
         term_cwd = self.services.settings.get("terminal_cwd", "") or self._cwd
         target_term_cwd = term_cwd if os.path.isdir(term_cwd) else self._cwd
@@ -569,9 +627,10 @@ class MainWindow(QMainWindow):
             self._conv_id = self.services.db.create_conversation(title, self._cwd)
             self.left_sidebar.history.refresh()
 
+        self._last_request = (display_text, full_prompt, images)
         self.chat_panel.add_user_message(display_text)
         self.chat_panel.set_busy(True)
-        self.sb_agent.setText("Agent: working…")
+        self.sb_agent.setText("Agent: Connecting…")
 
         orch = AgentOrchestrator(self.services, lambda k, d: self.agent_event.emit(k, d))
         self._orchestrator = orch
@@ -582,24 +641,47 @@ class MainWindow(QMainWindow):
             try:
                 await orch.run(conv_id, full_prompt, cwd, images=images or None)
                 return ""
-            except AgentCancelled:
+            except (AgentCancelled, asyncio.CancelledError):
                 return "__cancelled__"
             except Exception as exc:
                 traceback.print_exc()
                 return str(exc)
 
         fut = self.services.async_loop.submit(runner())
-        fut.add_done_callback(lambda f: self.agent_finished.emit(f.result()))
+        self._agent_future = fut
+
+        def _done(f):
+            if f.cancelled():
+                self.agent_finished.emit("__cancelled__")
+            else:
+                try:
+                    self.agent_finished.emit(f.result())
+                except Exception as exc:
+                    self.agent_finished.emit(str(exc))
+
+        fut.add_done_callback(_done)
+
+    def _retry_last(self) -> None:
+        if self._orchestrator or not self._last_request:
+            return
+        d, fp, imgs = self._last_request
+        self._start_agent(d, fp, imgs)
 
     def _stop_agent(self) -> None:
         self._deny_all_pending_permissions()
         if self._orchestrator:
             self._orchestrator.cancel()
+        if self._agent_future and not self._agent_future.done():
+            self._agent_future.cancel()
 
     def _handle_agent_event(self, kind: str, data: dict) -> None:
         if kind in ("assistant_start", "text_delta", "reasoning_delta", "tool_arg_delta", "assistant_end",
-                    "tool_start", "tool_output", "tool_end", "plan", "notice"):
+                    "tool_start", "tool_output", "tool_end", "plan", "notice", "agent_state", "ttft"):
             self.chat_panel.handle_agent_event(kind, data)
+            if kind == "agent_state":
+                self.sb_agent.setText(f"Agent: {data.get('label', data.get('state', 'working'))}")
+            elif kind == "ttft":
+                self.sb_agent.setText(f"Streaming (TTFT {data.get('ttft_ms', 0) / 1000:.2f}s)")
         elif kind == "agent_status":
             role = data.get("agent", "agent")
             st = data.get("status", "idle")
@@ -625,11 +707,12 @@ class MainWindow(QMainWindow):
     def _handle_agent_finished(self, err: str) -> None:
         self.chat_panel.set_busy(False)
         self._orchestrator = None
+        self._agent_future = None
         self.sb_agent.setText("Agent: idle")
         if err == "__cancelled__":
-            self.chat_panel.handle_agent_event("notice", {"text": "Agent run cancelled by user.", "level": ""})
+            self.chat_panel.handle_agent_event("notice", {"text": "Response stopped by user.", "level": "", "retry": True})
         elif err:
-            self.chat_panel.handle_agent_event("notice", {"text": f"Error: {err}", "level": "error"})
+            self.chat_panel.handle_agent_event("notice", {"text": f"Error: {err}", "level": "error", "retry": True})
         self.left_sidebar.history.refresh()
 
     # Inline Permission Approvals (NO modal popups!) --------------------
@@ -667,3 +750,30 @@ class MainWindow(QMainWindow):
             row.get("before") or "",
             row.get("after") or "",
         )
+
+    # Automatic background update check (zero GitHub login) --------------
+    def _auto_check_updates(self) -> None:
+        async def _run():
+            try:
+                res = await self.services.updater.check_for_updates()
+                self.update_check_done.emit(res)
+            except Exception:
+                pass
+
+        self.services.async_loop.submit(_run())
+
+    def _on_auto_update_result(self, res) -> None:
+        if getattr(res, "status", "") != "update_available" or not getattr(res, "manifest", None):
+            return
+        ver = res.manifest.version
+        self.sb_update.setText(f"⬆ Update v{ver} available")
+        self.sb_update.setToolTip(f"AVELIN CODE v{ver} is ready. Click to open Update Center.")
+        self.sb_update.setVisible(True)
+        if self.services.settings.get("updates.auto_download", False) and res.manifest.windows:
+            async def _dl():
+                try:
+                    await self.services.updater.download_update(res.manifest)
+                    QTimer.singleShot(0, lambda: self.sb_update.setText(f"⬇ Restart to install v{ver}"))
+                except Exception:
+                    pass
+            self.services.async_loop.submit(_dl())

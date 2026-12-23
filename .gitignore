@@ -4,3 +4,11 @@ dist/
 __pycache__/
 *.pyc
 *.spec
+android/.gradle/
+android/build/
+android/app/build/
+android/out/
+android/local.properties
+*.jks
+*.keystore
+release-assets/

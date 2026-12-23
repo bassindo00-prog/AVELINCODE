@@ -127,7 +127,14 @@ class OpenAICompatAdapter(ProviderAdapter):
                 continue
             if "error" in chunk:
                 err = chunk["error"]
-                raise ProviderError(err.get("message", str(err)) if isinstance(err, dict) else str(err))
+                msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
+                low = msg.lower()
+                transient = any(k in low for k in (
+                    "interrupted", "timeout", "timed out", "overloaded", "rate",
+                    "temporarily", "unavailable", "upstream", "connection", "reset",
+                    "502", "503", "504", "429", "provider error",
+                ))
+                raise ProviderError(msg, retryable=transient)
             for choice in chunk.get("choices") or []:
                 delta = choice.get("delta") or choice.get("message") or {}
                 if delta.get("content"):

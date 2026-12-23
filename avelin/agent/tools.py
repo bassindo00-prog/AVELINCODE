@@ -490,6 +490,91 @@ async def t_git(ctx: ToolContext, a: dict) -> str:
     return f"git {args}\n[exit code {proc.returncode}]\n{clip(out) or '(no output)'}"
 
 
+# ====================================================== integrations & build
+@tool("integrations_status", "List all online integrations (Gmail, Drive, Google Workspace, Hostinger, Canva, YouTube Music) and their connection status.", {}, [], "read")
+async def t_integrations_status(ctx: ToolContext, a: dict) -> str:
+    return json.dumps(ctx.services.integrations.status_summary(), indent=2)
+
+
+@tool("integration_call", "Execute an action on a connected online integration. "
+      "Services & actions: gmail (list_messages, get_message, create_draft, send_email, reply_email), "
+      "gdrive (list_files, create_folder, upload_file, download_file, move_file), "
+      "gworkspace (create_doc, get_doc, append_doc, get_sheet, update_sheet, create_presentation, get_presentation), "
+      "hostinger (list_subscriptions, list_domains, list_vps, list_dns_records), "
+      "canva (list_designs, get_design, create_design, export_design, get_export_job), "
+      "youtube_music (list_playlists, list_playlist_items, search_music, list_liked).",
+      {"service": {"type": "string", "enum": ["gmail", "gdrive", "gworkspace", "hostinger", "canva", "youtube_music"]},
+       "action": {"type": "string"},
+       "params": {"type": "object", "description": "Action-specific parameters"}},
+      ["service", "action"], "execute")
+async def t_integration_call(ctx: ToolContext, a: dict) -> str:
+    svc = a["service"]
+    act = a["action"]
+    params = a.get("params") or {}
+    # Require explicit approval for outbound/mutating/upload actions
+    mutating = act in ("send_email", "reply_email", "create_draft", "upload_file", "move_file",
+                       "create_folder", "create_doc", "append_doc", "update_sheet",
+                       "create_presentation", "create_design", "export_design")
+    if mutating:
+        await ctx.perms.check_execute(f"integration:{svc}.{act} {json.dumps(params)[:300]}", svc, ctx.cwd)
+    res = await ctx.services.integrations.execute(svc, act, params)
+    return clip(json.dumps(res, indent=2, ensure_ascii=False))
+
+
+@tool("build_env_check", "Inspect local Windows & Android build environment (JDK, Android SDK, Gradle, Python, PyInstaller, Inno Setup, Node, Git).", {}, [], "read")
+async def t_build_env_check(ctx: ToolContext, a: dict) -> str:
+    from avelin.builder.env_check import inspect_environment
+    items = await asyncio.to_thread(inspect_environment)
+    return json.dumps([dict(i.__dict__) for i in items], indent=2)
+
+
+@tool("android_build", "Run an Android Gradle build task (assembleDebug, assembleRelease, bundleRelease, clean, testDebugUnitTest) in the project.",
+      {"task": {"type": "string", "description": "Gradle task e.g. assembleDebug, bundleRelease, testDebugUnitTest"},
+       "project_dir": {"type": "string", "description": "Android project folder (default active project)"}},
+      ["task"], "execute")
+async def t_android_build(ctx: ToolContext, a: dict) -> str:
+    from avelin.builder.android_builder import run_android_build
+    proj = ctx.path(a.get("project_dir", ""))
+    task = a["task"].strip()
+    await ctx.perms.check_execute(f"gradlew {task}", "gradle", proj)
+    call_id = ctx.current_call_id
+    res = await run_android_build(proj, task, on_log=lambda ln: ctx.emit("tool_output", {"call_id": call_id, "text": ln}))
+    out_path = res.outputs[0] if res.outputs else ""
+    ctx.services.db.add_build("android", proj, task, "success" if res.ok else "failed",
+                              res.duration, out_path, "; ".join(res.errors[:3]), res.log)
+    return json.dumps({
+        "ok": res.ok, "exit_code": res.exit_code, "duration_sec": round(res.duration, 1),
+        "outputs": res.outputs, "errors": res.errors[:10], "warnings": res.warnings[:10],
+        "log_tail": clip(res.log[-6000:]),
+    }, indent=2)
+
+
+@tool("windows_build", "Build a Windows application (.exe) or Setup installer (.exe) in the project.",
+      {"mode": {"type": "string", "enum": ["build_app", "create_installer", "install_deps"]},
+       "project_dir": {"type": "string"},
+       "entry_file": {"type": "string", "description": "Python entry script e.g. run.py or main.py"},
+       "app_name": {"type": "string"}},
+      ["mode"], "execute")
+async def t_windows_build(ctx: ToolContext, a: dict) -> str:
+    from avelin.builder.windows_builder import run_windows_build
+    proj = ctx.path(a.get("project_dir", ""))
+    mode = a["mode"]
+    await ctx.perms.check_execute(f"windows_build {mode}", "builder", proj)
+    call_id = ctx.current_call_id
+    res = await run_windows_build(
+        proj, mode=mode, entry_file=a.get("entry_file", ""), app_name=a.get("app_name", ""),
+        on_log=lambda ln: ctx.emit("tool_output", {"call_id": call_id, "text": ln}),
+    )
+    out_path = res.outputs[0] if res.outputs else ""
+    ctx.services.db.add_build("windows", proj, res.task, "success" if res.ok else "failed",
+                              res.duration, out_path, "; ".join(res.errors[:3]), res.log)
+    return json.dumps({
+        "ok": res.ok, "exit_code": res.exit_code, "duration_sec": round(res.duration, 1),
+        "outputs": res.outputs, "errors": res.errors[:10], "warnings": res.warnings[:10],
+        "log_tail": clip(res.log[-6000:]),
+    }, indent=2)
+
+
 # ============================================================= meta tools
 @tool("update_plan", "Create or update your task plan shown to the user. Call at the start of multi-step work "
       "and whenever a step's status changes.",

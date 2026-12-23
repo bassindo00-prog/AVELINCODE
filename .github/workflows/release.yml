@@ -1,0 +1,184 @@
+name: AVELIN CODE Universal Release (Windows + Android)
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows Installer (EXE)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\python.exe -m pip install -r requirements.txt pyinstaller
+
+      - name: Run Windows updater & core tests
+        shell: pwsh
+        run: |
+          .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+
+      - name: Build AvelinCode.exe (PyInstaller)
+        shell: pwsh
+        run: |
+          .\build_exe.ps1
+
+      - name: Build AvelinCode_Setup.exe (Inno Setup 6)
+        shell: pwsh
+        run: |
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $env:Path += ";C:\Program Files (x86)\Inno Setup 6"
+          }
+          ISCC.exe installer.iss
+          if (-not (Test-Path "dist\AvelinCode_Setup.exe")) {
+            throw "AvelinCode_Setup.exe was not generated"
+          }
+
+      - name: Upload Windows release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist/AvelinCode_Setup.exe
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android APK & AAB
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Decode Android Release Keystore (from GitHub Secrets)
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        shell: bash
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/avelin-release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/avelin-release.jks" >> "$GITHUB_ENV"
+
+      - name: Run Android Unit Tests
+        working-directory: android
+        run: gradle testDebugUnitTest
+
+      - name: Build Signed Release APK & AAB
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease bundleRelease
+          mkdir -p out
+          cp app/build/outputs/apk/release/*.apk out/AvelinCode.apk
+          cp app/build/outputs/bundle/release/*.aab out/AvelinCode.aab
+
+      - name: Upload Android release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release
+          path: |
+            android/out/AvelinCode.apk
+            android/out/AvelinCode.aab
+          if-no-files-found: error
+
+  publish-release:
+    name: Verify Checksums & Publish GitHub Release
+    needs: [build-windows, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: release-assets
+
+      - name: Download Android artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: android-release
+          path: release-assets
+
+      - name: Generate update-manifest.json & SHA256SUMS.txt
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          VERSION="${TAG#v}"
+          ANDROID_CODE=$(python3 -c "import json; print(json.load(open('version.json')).get('android_version_code', 10000))")
+          MIN_SUP=$(python3 -c "import json; print(json.load(open('version.json')).get('min_supported_version', '1.0.0'))")
+
+          python3 scripts/generate_manifest.py \
+            --version "$VERSION" \
+            --tag "$TAG" \
+            --repo "${{ github.repository }}" \
+            --windows-asset "release-assets/AvelinCode_Setup.exe" \
+            --android-asset "release-assets/AvelinCode.apk" \
+            --android-version-code "$ANDROID_CODE" \
+            --min-supported "$MIN_SUP" \
+            --version-json "version.json" \
+            --output "release-assets/update-manifest.json"
+
+          (cd release-assets && sha256sum AvelinCode_Setup.exe AvelinCode.apk AvelinCode.aab > SHA256SUMS.txt)
+          cat release-assets/update-manifest.json
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          if [[ "$VERSION" == *"-"* ]]; then
+            echo "IS_PRERELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "IS_PRERELEASE=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: AVELIN CODE ${{ env.RELEASE_TAG }}
+          prerelease: ${{ env.IS_PRERELEASE }}
+          generate_release_notes: true
+          files: |
+            release-assets/AvelinCode_Setup.exe
+            release-assets/AvelinCode.apk
+            release-assets/AvelinCode.aab
+            release-assets/update-manifest.json
+            release-assets/SHA256SUMS.txt
