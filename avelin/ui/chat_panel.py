@@ -723,7 +723,7 @@ class ChatPanel(QWidget):
                 mid = f"hist_{i}"
                 self.handle_agent_event("assistant_start", {"msg_id": mid, "agent": msg.get("agent", "agent"), "model": ""})
                 if msg.get("content"):
-                    self.handle_agent_event("text_delta", {"msg_id": mid, "text": msg["content"]})
+                    self._js(f"window.avelinChat && window.avelinChat.setAssistantTextInstant({json.dumps(mid)}, {json.dumps(msg['content'])});")
                 for tc in msg.get("tool_calls") or []:
                     self.handle_agent_event("tool_start", {
                         "call_id": tc["id"], "name": tc["name"], "args": tc.get("arguments", {}), "msg_id": mid

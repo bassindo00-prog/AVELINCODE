@@ -365,6 +365,50 @@
     }
   }
 
+  function finalizeAssistant(m) {
+    m.root.classList.remove("streaming");
+    m.statePill.classList.add("hidden");
+    if (m.thinkBox.open) m.thinkBox.open = false;
+    for (const k in m.streamTools) m.streamTools[k].box.remove();
+    m.streamTools = {};
+    if (m.text) flushMessageIncremental(m, true);
+    const meta = m.endMeta || {};
+    if (meta.model) m.headModel.textContent = meta.model;
+    const parts = [];
+    if (typeof meta.ttftMs === "number") parts.push(`TTFT ${(meta.ttftMs / 1000).toFixed(2)}s`);
+    if (typeof meta.totalMs === "number" && meta.totalMs > 0) parts.push(`${(meta.totalMs / 1000).toFixed(1)}s`);
+    if (meta.interrupted) parts.push("stopped");
+    if (parts.length) m.metrics.textContent = parts.join(" • ");
+    scrollBottom(false);
+  }
+
+  // Adaptive 60fps smooth reveal: turns bursty SSE packets (e.g. 100-300ch bursts from VPS/routers)
+  // into continuous, ChatGPT-like real-time typing with zero artificial pause and zero lag buildup.
+  function stepSmoothDrain(m) {
+    m.raf = 0;
+    const qLen = m.queue.length;
+    if (qLen > 0) {
+      let take;
+      if (m.ended) {
+        take = Math.max(4, Math.min(28, Math.ceil(qLen / 8)));
+      } else if (qLen <= 16) {
+        take = Math.max(2, Math.ceil(qLen / 4));
+      } else {
+        take = Math.max(3, Math.min(24, Math.ceil(qLen / 10)));
+      }
+      if (take > qLen) take = qLen;
+      m.text += m.queue.slice(0, take);
+      m.queue = m.queue.slice(take);
+      flushMessageIncremental(m, false);
+      scrollBottom(false);
+    }
+    if (m.queue.length > 0) {
+      m.raf = requestAnimationFrame(() => stepSmoothDrain(m));
+    } else if (m.ended) {
+      finalizeAssistant(m);
+    }
+  }
+
   function esc(s) {
     return String(s || "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
   }
@@ -411,7 +455,8 @@
         <div class="tools"></div>`;
       feed.appendChild(div);
       msgNodes[msgId] = {
-        root: div, text: "", committedLen: 0, reasoning: "", raf: 0, streamTools: {},
+        root: div, text: "", queue: "", committedLen: 0, reasoning: "", raf: 0,
+        ended: false, endMeta: null, streamTools: {},
         statePill: div.querySelector(".state-pill"),
         stateLabel: div.querySelector(".state-label"),
         metrics: div.querySelector(".msg-metrics"),
@@ -442,17 +487,22 @@
     },
     appendText(msgId, delta) {
       const m = msgNodes[msgId];
-      if (!m) return;
+      if (!m || !delta) return;
       m.statePill.classList.add("hidden");
       if (m.thinkBox.open) m.thinkBox.open = false;
-      m.text += delta;
+      m.queue += delta;
       if (!m.raf) {
-        m.raf = requestAnimationFrame(() => {
-          m.raf = 0;
-          flushMessageIncremental(m, false);
-          scrollBottom(false);
-        });
+        m.raf = requestAnimationFrame(() => stepSmoothDrain(m));
       }
+    },
+    setAssistantTextInstant(msgId, text) {
+      const m = msgNodes[msgId];
+      if (!m) return;
+      m.statePill.classList.add("hidden");
+      m.text = text || "";
+      m.queue = "";
+      flushMessageIncremental(m, true);
+      scrollBottom(false);
     },
     appendReasoning(msgId, delta) {
       const m = msgNodes[msgId];
@@ -488,20 +538,20 @@
     endAssistant(msgId, model, ttftMs, totalMs, interrupted) {
       const m = msgNodes[msgId];
       if (!m) return;
-      if (m.raf) { cancelAnimationFrame(m.raf); m.raf = 0; }
-      m.root.classList.remove("streaming");
-      m.statePill.classList.add("hidden");
-      if (m.thinkBox.open) m.thinkBox.open = false;
-      for (const k in m.streamTools) m.streamTools[k].box.remove();
-      m.streamTools = {};
-      if (m.text) flushMessageIncremental(m, true);
-      if (model) m.headModel.textContent = model;
-      const parts = [];
-      if (typeof ttftMs === "number") parts.push(`TTFT ${(ttftMs / 1000).toFixed(2)}s`);
-      if (typeof totalMs === "number" && totalMs > 0) parts.push(`${(totalMs / 1000).toFixed(1)}s`);
-      if (interrupted) parts.push("stopped");
-      if (parts.length) m.metrics.textContent = parts.join(" • ");
-      scrollBottom(false);
+      m.ended = true;
+      m.endMeta = { model, ttftMs, totalMs, interrupted };
+      // If interrupted or queue is already empty, finalize immediately; otherwise let the 60fps
+      // smooth streamer finish revealing the remaining buffered burst naturally without dumping!
+      if (interrupted || !m.queue.length) {
+        if (m.raf) { cancelAnimationFrame(m.raf); m.raf = 0; }
+        if (m.queue.length) {
+          m.text += m.queue;
+          m.queue = "";
+        }
+        finalizeAssistant(m);
+      } else if (!m.raf) {
+        m.raf = requestAnimationFrame(() => stepSmoothDrain(m));
+      }
     },
     addToolStart(callId, name, argsObj, msgId) {
       hideEmpty();
