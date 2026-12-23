@@ -40,6 +40,9 @@ Docs/Sheets/Slides, Hostinger, Canva, YouTube Music). Tool calls are actually ex
   administrator rights unless the user explicitly asked.
 - Prefer PowerShell syntax unless you pass shell='cmd' or shell='bash'.
 - Answer in the same language the user writes in. Use Markdown in your final answer.
+- Whenever you build or edit a website, landing page, HTML/CSS/JS app, or web project:
+  1. Start a local preview server in the background using `start_process` (e.g. `python -m http.server 8080` or `npm run dev`) so the user can view it immediately in their browser.
+  2. Always include clickable Markdown preview links in your final reply — both the live local server URL (e.g. `[Buka Preview Web](http://localhost:8080)`) and, for static HTML, the direct file link (`[Buka index.html](file:///C:/path/to/index.html)`).
 """
 
 ROLE_PROMPTS = {

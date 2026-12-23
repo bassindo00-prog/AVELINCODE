@@ -92,6 +92,8 @@
     max-height: 220px; overflow-y: auto; overflow-x: hidden; color: var(--muted);
   }
   .md { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+  .md a { color: #38bdf8; text-decoration: underline; cursor: pointer; }
+  .md a:hover { color: #7dd3fc; }
   .md-committed > *:first-child, .md-tail > *:first-child { margin-top: 0; }
   .md-committed > *:last-child, .md-tail > *:last-child { margin-bottom: 0; }
   .md-tail { margin-top: 6px; }
@@ -335,7 +337,9 @@
     const fences = txt.match(/```/g);
     if (fences && fences.length % 2 === 1) txt += "\n```";
     const tmp = document.createElement("div");
-    tmp.innerHTML = DOMPurify.sanitize(marked.parse(txt));
+    tmp.innerHTML = DOMPurify.sanitize(marked.parse(txt), {
+      ALLOWED_URI_REGEXP: /^(?:(?:https?|file|mailto):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i
+    });
     enhanceCodeBlocks(tmp, highlight);
     return tmp;
   }

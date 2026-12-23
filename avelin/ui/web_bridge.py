@@ -17,6 +17,12 @@ class ExternalLinkPage(QWebEnginePage):
         if url.scheme() in ("http", "https"):
             QDesktopServices.openUrl(url)
             return False
+        if (
+            url.scheme() == "file"
+            and nav_type == QWebEnginePage.NavigationType.NavigationTypeLinkClicked
+        ):
+            QDesktopServices.openUrl(url)
+            return False
         return super().acceptNavigationRequest(url, nav_type, isMainFrame)
 
 
