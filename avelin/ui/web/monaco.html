@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body, #container { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #141414; }
+</style>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="vendor/monaco/vs/loader.js"></script>
+</head>
+<body>
+<div id="container"></div>
+<script>
+  let bridge = null;
+  let editor = null;
+  let diffEditor = null;
+  let currentMode = "code"; // "code" | "diff"
+  let ignoreChange = false;
+  let pendingTheme = "vs-dark";
+  let pendingFontSize = 14;
+  let ready = false;
+  const queue = [];
+
+  function runOrQueue(fn) {
+    if (ready) fn(); else queue.push(fn);
+  }
+
+  function langFromPath(path) {
+    if (!path) return "plaintext";
+    const ext = path.split(".").pop().toLowerCase();
+    const map = {
+      py: "python", pyw: "python", js: "javascript", mjs: "javascript", cjs: "javascript",
+      ts: "typescript", tsx: "typescript", jsx: "javascript", json: "json", html: "html",
+      htm: "html", css: "css", scss: "scss", less: "less", md: "markdown", yml: "yaml",
+      yaml: "yaml", xml: "xml", sql: "sql", sh: "shell", bash: "shell", ps1: "powershell",
+      psm1: "powershell", bat: "bat", cmd: "bat", rs: "rust", go: "go", java: "java",
+      c: "c", h: "c", cpp: "cpp", hpp: "cpp", cs: "csharp", php: "php", rb: "ruby",
+      toml: "ini", ini: "ini", env: "ini", dockerfile: "dockerfile",
+    };
+    const base = path.split(/[\\/]/).pop().toLowerCase();
+    if (base === "dockerfile") return "dockerfile";
+    return map[ext] || "plaintext";
+  }
+
+  require.config({ paths: { vs: "vendor/monaco/vs" } });
+  require(["vs/editor/editor.main"], function () {
+    monaco.editor.defineTheme("avelin-dark", {
+      base: "vs-dark", inherit: true, rules: [],
+      colors: { "editor.background": "#141414", "editorGutter.background": "#141414" }
+    });
+    monaco.editor.defineTheme("avelin-light", {
+      base: "vs", inherit: true, rules: [],
+      colors: { "editor.background": "#ffffff" }
+    });
+
+    editor = monaco.editor.create(document.getElementById("container"), {
+      value: "",
+      language: "plaintext",
+      theme: pendingTheme === "vs" ? "avelin-light" : "avelin-dark",
+      fontSize: pendingFontSize,
+      fontFamily: "Cascadia Code, Consolas, 'Courier New', monospace",
+      automaticLayout: true,
+      minimap: { enabled: true },
+      scrollBeyondLastLine: false,
+      wordWrap: "off",
+      tabSize: 4,
+    });
+
+    editor.onDidChangeModelContent(() => {
+      if (!ignoreChange && bridge) {
+        bridge.onContentChanged(editor.getValue());
+      }
+    });
+    editor.onDidChangeCursorPosition((e) => {
+      if (bridge) bridge.onCursorChanged(e.position.lineNumber, e.position.column);
+    });
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+      if (bridge) bridge.onSaveRequested();
+    });
+
+    ready = true;
+    while (queue.length) queue.shift()();
+    if (bridge) bridge.onReady();
+  });
+
+  if (typeof qt !== "undefined") {
+    new QWebChannel(qt.webChannelTransport, function (channel) {
+      bridge = channel.objects.bridge;
+      if (ready && bridge) bridge.onReady();
+    });
+  }
+
+  window.avelinEditor = {
+    openCode(path, content) {
+      runOrQueue(() => {
+        if (diffEditor) {
+          diffEditor.dispose();
+          diffEditor = null;
+          document.getElementById("container").innerHTML = "";
+          editor = monaco.editor.create(document.getElementById("container"), {
+            value: "", language: "plaintext",
+            theme: pendingTheme === "vs" ? "avelin-light" : "avelin-dark",
+            fontSize: pendingFontSize,
+            fontFamily: "Cascadia Code, Consolas, 'Courier New', monospace",
+            automaticLayout: true, minimap: { enabled: true }, scrollBeyondLastLine: false,
+          });
+          editor.onDidChangeModelContent(() => { if (!ignoreChange && bridge) bridge.onContentChanged(editor.getValue()); });
+          editor.onDidChangeCursorPosition((e) => { if (bridge) bridge.onCursorChanged(e.position.lineNumber, e.position.column); });
+          editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => { if (bridge) bridge.onSaveRequested(); });
+        }
+        currentMode = "code";
+        ignoreChange = true;
+        const model = monaco.editor.createModel(content || "", langFromPath(path));
+        const old = editor.getModel();
+        editor.setModel(model);
+        if (old) old.dispose();
+        ignoreChange = false;
+      });
+    },
+    openDiff(path, originalText, modifiedText) {
+      runOrQueue(() => {
+        if (editor) { editor.dispose(); editor = null; }
+        if (diffEditor) { diffEditor.dispose(); diffEditor = null; }
+        document.getElementById("container").innerHTML = "";
+        currentMode = "diff";
+        diffEditor = monaco.editor.createDiffEditor(document.getElementById("container"), {
+          theme: pendingTheme === "vs" ? "avelin-light" : "avelin-dark",
+          fontSize: pendingFontSize,
+          fontFamily: "Cascadia Code, Consolas, 'Courier New', monospace",
+          automaticLayout: true,
+          readOnly: true,
+          renderSideBySide: true,
+        });
+        const lang = langFromPath(path);
+        diffEditor.setModel({
+          original: monaco.editor.createModel(originalText || "", lang),
+          modified: monaco.editor.createModel(modifiedText || "", lang),
+        });
+      });
+    },
+    setTheme(theme) {
+      pendingTheme = theme === "light" ? "vs" : "vs-dark";
+      document.body.style.background = theme === "light" ? "#ffffff" : "#141414";
+      runOrQueue(() => {
+        monaco.editor.setTheme(theme === "light" ? "avelin-light" : "avelin-dark");
+      });
+    },
+    setFontSize(size) {
+      pendingFontSize = size;
+      runOrQueue(() => {
+        if (editor) editor.updateOptions({ fontSize: size });
+        if (diffEditor) diffEditor.updateOptions({ fontSize: size });
+      });
+    },
+    setOptions(opts) {
+      runOrQueue(() => {
+        if (editor && opts) editor.updateOptions(opts);
+      });
+    },
+    undo() { runOrQueue(() => { if (editor) editor.trigger("menu", "undo", null); }); },
+    redo() { runOrQueue(() => { if (editor) editor.trigger("menu", "redo", null); }); },
+    find() { runOrQueue(() => { if (editor) editor.trigger("menu", "actions.find", null); }); },
+    replace() { runOrQueue(() => { if (editor) editor.trigger("menu", "editor.action.startFindReplaceAction", null); }); },
+    focus() {
+      runOrQueue(() => { if (editor) editor.focus(); });
+    }
+  };
+</script>
+</body>
+</html>

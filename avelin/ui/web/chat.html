@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<link id="hljs-theme" rel="stylesheet" href="vendor/hljs/github-dark.min.css">
+<style>
+  :root {
+    --bg: #141414;
+    --bg-alt: #181818;
+    --bg-elev: #202022;
+    --border: #2a2a2e;
+    --text: #e4e4e7;
+    --muted: #8e8e93;
+    --accent: #3b82f6;
+    --green: #22c55e;
+    --red: #ef4444;
+    --yellow: #eab308;
+    --user-bg: #1e293b;
+  }
+  body.light {
+    --bg: #ffffff;
+    --bg-alt: #f6f7f9;
+    --bg-elev: #f0f2f5;
+    --border: #e2e5ea;
+    --text: #18181b;
+    --muted: #6b7280;
+    --accent: #2563eb;
+    --green: #16a34a;
+    --red: #dc2626;
+    --yellow: #ca8a04;
+    --user-bg: #e0ecff;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; min-height: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", "Inter", system-ui, sans-serif; font-size: 13.5px; line-height: 1.55;
+  }
+  #feed {
+    min-height: 100%; padding: 12px 14px 24px 14px;
+    display: flex; flex-direction: column; gap: 10px; background: var(--bg);
+  }
+  .empty {
+    margin: auto; max-width: 360px; text-align: center; color: var(--muted); padding: 20px 12px;
+  }
+  .empty h2 { color: var(--text); margin: 0 0 6px 0; font-weight: 600; font-size: 16px; }
+  .empty p { margin: 0; font-size: 12.5px; line-height: 1.5; }
+  .msg { border-radius: 8px; padding: 9px 12px; border: 1px solid var(--border); background: var(--bg-alt); }
+  .msg.user { background: var(--user-bg); align-self: flex-end; max-width: 92%; border-color: transparent; }
+  .msg.assistant { background: var(--bg); border-color: var(--border); }
+  .msg-head { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); margin-bottom: 5px; }
+  .badge {
+    padding: 1px 6px; border-radius: 8px; font-weight: 600; text-transform: uppercase;
+    background: var(--bg-elev); border: 1px solid var(--border); color: var(--accent); font-size: 10.5px;
+  }
+  .reasoning {
+    margin: 4px 0; border-left: 2px solid var(--border); padding-left: 8px; color: var(--muted); font-size: 12px;
+  }
+  .reasoning summary { cursor: pointer; user-select: none; }
+  .tool-card {
+    border: 1px solid var(--border); border-radius: 7px; background: var(--bg-alt);
+    margin: 5px 0; overflow: hidden; font-size: 12px;
+  }
+  .tool-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 5px 9px; cursor: pointer; user-select: none; background: var(--bg-elev);
+  }
+  .tool-title { display: flex; align-items: center; gap: 7px; font-family: Cascadia Code, Consolas, monospace; min-width: 0; overflow: hidden; }
+  .tool-summary { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--yellow); flex-shrink: 0; }
+  .dot.ok { background: var(--green); }
+  .dot.err { background: var(--red); }
+  .tool-body { padding: 7px 9px; border-top: 1px solid var(--border); display: none; }
+  .tool-card.open .tool-body { display: block; }
+  .tool-body pre {
+    margin: 4px 0 0 0; white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto;
+    font-family: Cascadia Code, Consolas, monospace; font-size: 11.5px; color: var(--text);
+  }
+  .plan-card {
+    border: 1px solid var(--border); border-radius: 8px; background: var(--bg-alt);
+    padding: 8px 10px; font-size: 12px;
+  }
+  .plan-title { font-weight: 600; color: var(--muted); margin-bottom: 5px; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.4px; }
+  .plan-step { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+  .plan-step.done { color: var(--green); }
+  .plan-step.in_progress { color: var(--accent); font-weight: 600; }
+  .plan-step.failed { color: var(--red); }
+  .plan-step.pending { color: var(--muted); }
+
+  .change-pill {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border: 1px solid var(--border); border-radius: 7px; background: var(--bg-alt);
+    padding: 6px 10px; font-size: 12px;
+  }
+  .change-stats .add { color: var(--green); font-family: monospace; }
+  .change-stats .rem { color: var(--red); font-family: monospace; margin-left: 4px; }
+  .diff-btn {
+    background: var(--bg-elev); color: var(--accent); border: 1px solid var(--border);
+    border-radius: 5px; padding: 2px 8px; font-size: 11.5px; cursor: pointer;
+  }
+  .diff-btn:hover { border-color: var(--accent); }
+
+  /* Inline Antigravity-style Permission Card */
+  .perm-card {
+    border: 1px solid var(--accent); border-radius: 9px; background: var(--bg-alt);
+    padding: 10px 12px; font-size: 12.5px; display: flex; flex-direction: column; gap: 7px;
+  }
+  .perm-card.high { border-color: var(--red); }
+  .perm-card.medium { border-color: var(--yellow); }
+  .perm-card.resolved { border-color: var(--border); opacity: 0.85; }
+  .perm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .perm-risk { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; text-transform: uppercase; }
+  .perm-risk.low { background: rgba(59,130,246,0.18); color: var(--accent); }
+  .perm-risk.medium { background: rgba(234,179,8,0.18); color: var(--yellow); }
+  .perm-risk.high { background: rgba(239,68,68,0.18); color: var(--red); }
+  .perm-target {
+    font-family: Cascadia Code, Consolas, monospace; font-size: 11.5px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 5px;
+    padding: 6px 8px; white-space: pre-wrap; word-break: break-all; max-height: 150px; overflow: auto;
+  }
+  .perm-reasons { color: var(--yellow); font-size: 11.5px; }
+  .perm-card.high .perm-reasons { color: var(--red); }
+  .perm-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 2px; }
+  .perm-btn {
+    padding: 4px 11px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg-elev); color: var(--text); font-size: 12px; cursor: pointer; font-weight: 500;
+  }
+  .perm-btn:hover { filter: brightness(1.15); }
+  .perm-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .perm-btn.danger { background: transparent; border-color: var(--red); color: var(--red); }
+  .perm-btn.danger:hover { background: var(--red); color: #fff; }
+  .perm-status { font-size: 11.5px; font-weight: 600; }
+  .perm-status.allowed { color: var(--green); }
+  .perm-status.denied { color: var(--red); }
+
+  .notice {
+    padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg-elev); color: var(--muted); font-size: 12px;
+  }
+  .notice.error { border-color: var(--red); color: var(--red); }
+  .md pre {
+    position: relative; background: var(--bg-alt); border: 1px solid var(--border);
+    border-radius: 8px; padding: 30px 12px 10px 12px; overflow-x: auto; margin: 8px 0;
+  }
+  .md pre .code-lang {
+    position: absolute; top: 6px; left: 10px; font-size: 10.5px; font-family: Cascadia Code, Consolas, monospace;
+    color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px;
+  }
+  .md code { font-family: Cascadia Code, Consolas, monospace; font-size: 12px; }
+  .md p code, .md li code {
+    background: var(--bg-elev); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border);
+  }
+  .copy-btn {
+    position: absolute; top: 4px; right: 6px; font-size: 11px; padding: 2px 7px;
+    border-radius: 4px; border: 1px solid var(--border); background: var(--bg-elev);
+    color: var(--muted); cursor: pointer;
+  }
+  .copy-btn:hover { color: var(--text); border-color: var(--accent); }
+  .md a { color: var(--accent); }
+  .msg.assistant.streaming .md::after {
+    content: "▍"; display: inline-block; margin-left: 2px; color: var(--accent);
+    animation: blink 0.9s steps(2, start) infinite;
+  }
+  .stream-tool {
+    margin: 6px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-alt); overflow: hidden;
+  }
+  .stream-tool-head {
+    padding: 5px 10px; background: var(--bg-elev); font-size: 11.5px; color: var(--accent);
+    font-family: Cascadia Code, Consolas, monospace; display: flex; align-items: center; gap: 6px;
+  }
+  .stream-tool pre {
+    margin: 0; padding: 8px 10px; max-height: 220px; overflow: auto;
+    font-family: Cascadia Code, Consolas, monospace; font-size: 11.5px;
+    white-space: pre-wrap; word-break: break-word; color: var(--text);
+  }
+  .stream-tool.live pre::after {
+    content: "▍"; color: var(--accent); animation: blink 0.9s steps(2, start) infinite;
+  }
+  @keyframes blink { to { visibility: hidden; } }
+</style>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="vendor/marked.min.js"></script>
+<script src="vendor/purify.min.js"></script>
+<script src="vendor/hljs/highlight.min.js"></script>
+</head>
+<body>
+<div id="feed">
+  <div class="empty" id="empty-state">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="44" height="44" style="margin-bottom:8px;">
+      <defs>
+        <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0f172a"/><stop offset="100%" stop-color="#1e1b4b"/></linearGradient>
+        <linearGradient id="aG" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#38bdf8"/><stop offset="50%" stop-color="#3b82f6"/><stop offset="100%" stop-color="#8b5cf6"/></linearGradient>
+        <linearGradient id="cG" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#22d3ee"/><stop offset="100%" stop-color="#60a5fa"/></linearGradient>
+      </defs>
+      <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#bg)" stroke="#3b82f6" stroke-opacity="0.4" stroke-width="5"/>
+      <path d="M128 42 L206 206 L172 206 L154 166 L102 166 L84 206 L50 206 Z M128 96 L112 138 L144 138 Z" fill="url(#aG)" fill-rule="evenodd"/>
+      <polygon points="88,154 174,136 168,154 82,172" fill="url(#cG)"/>
+      <circle cx="128" cy="42" r="6" fill="#e0f2fe"/>
+    </svg>
+    <h2>AVELIN CODE Agent</h2>
+    <p>Ask anything about your active project — read &amp; edit files, run PowerShell/CMD/Git Bash, push GitHub, deploy to Vercel/Cloudflare, or attach files &amp; images below.</p>
+  </div>
+</div>
+<script>
+  let bridge = null;
+  const feed = document.getElementById("feed");
+  const msgNodes = {};
+  const toolNodes = {};
+  let planNode = null;
+
+  marked.setOptions({ breaks: true, gfm: true });
+
+  function hideEmpty() {
+    const e = document.getElementById("empty-state");
+    if (e) e.remove();
+  }
+
+  function scrollBottom(force) {
+    const nearBottom = (window.innerHeight + window.scrollY) >= (document.body.scrollHeight - 200);
+    if (force || nearBottom) window.scrollTo(0, document.body.scrollHeight);
+  }
+
+  function renderMd(container, text) {
+    // Auto-close an unclosed fenced code block during live streaming so code renders nicely in real time
+    let mdText = text || "";
+    const fenceMatches = mdText.match(/```/g);
+    if (fenceMatches && fenceMatches.length % 2 === 1) {
+      mdText += "\n```";
+    }
+    const rawHtml = marked.parse(mdText);
+    container.innerHTML = DOMPurify.sanitize(rawHtml);
+    container.querySelectorAll("pre").forEach((pre) => {
+      const code = pre.querySelector("code");
+      let lang = "code";
+      if (code) {
+        const cls = Array.from(code.classList).find(c => c.startsWith("language-"));
+        if (cls) lang = cls.replace("language-", "");
+        if (window.hljs) {
+          try { hljs.highlightElement(code); } catch (e) {}
+        }
+      }
+      const badge = document.createElement("span");
+      badge.className = "code-lang";
+      badge.textContent = lang;
+      pre.appendChild(badge);
+
+      const btn = document.createElement("button");
+      btn.className = "copy-btn";
+      btn.textContent = "Copy";
+      btn.onclick = () => {
+        const txt = code ? code.innerText : pre.innerText;
+        if (bridge) bridge.copyText(txt);
+        btn.textContent = "Copied";
+        setTimeout(() => btn.textContent = "Copy", 1200);
+      };
+      pre.appendChild(btn);
+    });
+  }
+
+  function esc(s) {
+    return String(s || "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  }
+
+  if (typeof qt !== "undefined") {
+    new QWebChannel(qt.webChannelTransport, function (channel) {
+      bridge = channel.objects.bridge;
+    });
+  }
+
+  window.avelinChat = {
+    clear() {
+      feed.innerHTML = `<div class="empty" id="empty-state"><h2>AVELIN CODE Agent</h2><p>Start a conversation for this project below.</p></div>`;
+      for (const k in msgNodes) delete msgNodes[k];
+      for (const k in toolNodes) delete toolNodes[k];
+      planNode = null;
+    },
+    addUser(text) {
+      hideEmpty();
+      planNode = null;
+      const div = document.createElement("div");
+      div.className = "msg user";
+      const body = document.createElement("div");
+      body.className = "md";
+      renderMd(body, text);
+      div.appendChild(body);
+      feed.appendChild(div);
+      scrollBottom(true);
+    },
+    startAssistant(msgId, agent, model) {
+      hideEmpty();
+      const div = document.createElement("div");
+      div.className = "msg assistant streaming";
+      div.innerHTML = `<div class="msg-head"><span class="badge">${esc(agent || "agent")}</span><span>${esc(model || "")}</span></div>
+        <details class="reasoning" style="display:none"><summary>Thinking</summary><pre></pre></details>
+        <div class="md"></div>
+        <div class="tools"></div>`;
+      feed.appendChild(div);
+      msgNodes[msgId] = {
+        root: div, text: "", reasoning: "", raf: 0, streamTools: {},
+        md: div.querySelector(".md"),
+        thinkBox: div.querySelector(".reasoning"),
+        thinkPre: div.querySelector(".reasoning pre"),
+        tools: div.querySelector(".tools"),
+        headModel: div.querySelector(".msg-head span:last-child"),
+      };
+      scrollBottom(false);
+    },
+    appendText(msgId, delta) {
+      const m = msgNodes[msgId];
+      if (!m) return;
+      if (m.thinkBox.open) m.thinkBox.open = false;
+      m.text += delta;
+      if (!m.raf) {
+        m.raf = requestAnimationFrame(() => {
+          m.raf = 0;
+          renderMd(m.md, m.text);
+          scrollBottom(false);
+        });
+      }
+    },
+    appendReasoning(msgId, delta) {
+      const m = msgNodes[msgId];
+      if (!m) return;
+      m.reasoning += delta;
+      m.thinkBox.style.display = "block";
+      if (!m.text) m.thinkBox.open = true;
+      m.thinkPre.textContent = m.reasoning;
+      scrollBottom(false);
+    },
+    appendToolArgDelta(msgId, index, name, delta) {
+      const m = msgNodes[msgId];
+      if (!m) return;
+      if (m.thinkBox.open) m.thinkBox.open = false;
+      let st = m.streamTools[index];
+      if (!st) {
+        const box = document.createElement("div");
+        box.className = "stream-tool live";
+        box.innerHTML = `<div class="stream-tool-head"><span class="dot"></span><span class="st-name">Generating ${esc(name || "code")}…</span></div><pre></pre>`;
+        m.tools.appendChild(box);
+        st = { box, head: box.querySelector(".st-name"), pre: box.querySelector("pre"), raw: "" };
+        m.streamTools[index] = st;
+      }
+      if (name) st.head.textContent = `Writing ${name}…`;
+      st.raw += delta;
+      // Show readable unescaped code preview when writing file content
+      const preview = st.raw.replace(/\\n/g, "\n").replace(/\\t/g, "  ").replace(/\\"/g, '"');
+      st.pre.textContent = preview.length > 6000 ? "…\n" + preview.slice(-6000) : preview;
+      st.pre.scrollTop = st.pre.scrollHeight;
+      scrollBottom(false);
+    },
+    endAssistant(msgId, model) {
+      const m = msgNodes[msgId];
+      if (!m) return;
+      if (m.raf) { cancelAnimationFrame(m.raf); m.raf = 0; }
+      m.root.classList.remove("streaming");
+      if (m.thinkBox.open) m.thinkBox.open = false;
+      for (const k in m.streamTools) {
+        m.streamTools[k].box.remove();
+      }
+      m.streamTools = {};
+      if (m.text) renderMd(m.md, m.text);
+      if (model) m.headModel.textContent = model;
+      scrollBottom(false);
+    },
+    addToolStart(callId, name, argsObj, msgId) {
+      hideEmpty();
+      const card = document.createElement("div");
+      card.className = "tool-card";
+      const summary = argsObj && (argsObj.path || argsObj.command || argsObj.args || argsObj.pattern || argsObj.regex) || "";
+      card.innerHTML = `<div class="tool-head">
+          <div class="tool-title"><span class="dot"></span><b>${esc(name)}</b><span class="tool-summary">${esc(String(summary))}</span></div>
+          <span class="status" style="color:var(--muted)">running…</span>
+        </div>
+        <div class="tool-body">
+          <div style="color:var(--muted)">Arguments:</div>
+          <pre class="args">${esc(JSON.stringify(argsObj || {}, null, 2))}</pre>
+          <div style="color:var(--muted); margin-top:6px;">Output:</div>
+          <pre class="out"></pre>
+        </div>`;
+      card.querySelector(".tool-head").onclick = () => card.classList.toggle("open");
+      const parent = (msgId && msgNodes[msgId]) ? msgNodes[msgId].tools : feed;
+      parent.appendChild(card);
+      toolNodes[callId] = { card, dot: card.querySelector(".dot"), status: card.querySelector(".status"), out: card.querySelector(".out") };
+      scrollBottom(false);
+    },
+    appendToolOutput(callId, text) {
+      const t = toolNodes[callId];
+      if (!t) return;
+      t.out.textContent += text;
+      if (t.out.textContent.length > 40000) t.out.textContent = t.out.textContent.slice(-30000);
+      scrollBottom(false);
+    },
+    finishTool(callId, result, isError) {
+      const t = toolNodes[callId];
+      if (!t) return;
+      t.dot.className = "dot " + (isError ? "err" : "ok");
+      t.status.textContent = isError ? "error" : "done";
+      t.out.textContent = result || "";
+      if (isError) t.card.classList.add("open");
+      scrollBottom(false);
+    },
+    updatePlan(steps) {
+      hideEmpty();
+      if (!steps || !steps.length) return;
+      if (!planNode) {
+        planNode = document.createElement("div");
+        planNode.className = "plan-card";
+        feed.appendChild(planNode);
+      }
+      const doneCount = steps.filter(s => s.status === "done").length;
+      const icons = { pending: "○", in_progress: "◐", done: "✓", failed: "✗" };
+      planNode.innerHTML = `<div class="plan-title">Task Progress (${doneCount}/${steps.length})</div>` +
+        steps.map(s => `<div class="plan-step ${esc(s.status || 'pending')}"><span>${icons[s.status] || "•"}</span><span>${esc(s.title)}</span></div>`).join("");
+      scrollBottom(false);
+    },
+    addFileChange(data) {
+      hideEmpty();
+      const div = document.createElement("div");
+      div.className = "change-pill";
+      const fname = (data.path || "").split(/[\\/]/).pop() || data.path;
+      const add = data.added ? `<span class="add">+${data.added}</span>` : "";
+      const rem = data.removed ? `<span class="rem">-${data.removed}</span>` : "";
+      const btn = data.change_id ? `<button class="diff-btn">View Diff</button>` : "";
+      div.innerHTML = `<div><b>${esc(data.action || "edited")}</b> <span style="font-family:monospace">${esc(fname)}</span> <span class="change-stats">${add}${rem}</span></div>${btn}`;
+      if (data.change_id) {
+        div.querySelector(".diff-btn").onclick = () => { if (bridge) bridge.openFileChangeDiff(data.change_id); };
+      }
+      feed.appendChild(div);
+      scrollBottom(false);
+    },
+    addPermissionRequest(req) {
+      hideEmpty();
+      const card = document.createElement("div");
+      const risk = (req.risk || "low").toLowerCase();
+      card.className = `perm-card ${risk}`;
+      const reasonsHtml = (req.reasons && req.reasons.length)
+        ? `<div class="perm-reasons">${req.reasons.map(r => "• " + esc(r)).join("<br>")}</div>` : "";
+      const targetHtml = req.target ? `<div class="perm-target">${esc(req.target)}</div>` : "";
+      const diffHtml = req.diff ? `<details open><summary style="cursor:pointer;color:var(--muted);font-size:11.5px;">Preview changes</summary><div class="perm-target">${esc(req.diff)}</div></details>` : "";
+      const sessBtn = risk === "low" ? `<button class="perm-btn" data-choice="allow_session">Allow for Session</button>` : "";
+      card.innerHTML = `
+        <div class="perm-head">
+          <b>${esc(req.title)}</b>
+          <span class="perm-risk ${risk}">${esc(risk)} risk</span>
+        </div>
+        ${req.detail ? `<div style="color:var(--muted);font-size:11.5px;">${esc(req.detail)}</div>` : ""}
+        ${targetHtml}
+        ${reasonsHtml}
+        ${diffHtml}
+        <div class="perm-actions">
+          <button class="perm-btn danger" data-choice="deny">Deny</button>
+          ${sessBtn}
+          <button class="perm-btn primary" data-choice="allow">Allow Once</button>
+        </div>`;
+      const actions = card.querySelector(".perm-actions");
+      card.querySelectorAll(".perm-btn").forEach((b) => {
+        b.onclick = () => {
+          const choice = b.dataset.choice;
+          if (bridge) bridge.resolvePermission(req.id, choice);
+          card.classList.add("resolved");
+          const label = choice === "deny" ? "✗ Denied" : (choice === "allow_session" ? "✓ Allowed for session" : "✓ Allowed");
+          actions.innerHTML = `<span class="perm-status ${choice === 'deny' ? 'denied' : 'allowed'}">${label}</span>`;
+        };
+      });
+      feed.appendChild(card);
+      scrollBottom(true);
+    },
+    addNotice(text, level) {
+      hideEmpty();
+      const div = document.createElement("div");
+      div.className = "notice " + (level || "");
+      div.textContent = text;
+      feed.appendChild(div);
+      scrollBottom(false);
+    },
+    setTheme(theme) {
+      document.body.className = theme === "light" ? "light" : "";
+      document.getElementById("hljs-theme").href = theme === "light" ? "vendor/hljs/github.min.css" : "vendor/hljs/github-dark.min.css";
+    }
+  };
+</script>
+</body>
+</html>

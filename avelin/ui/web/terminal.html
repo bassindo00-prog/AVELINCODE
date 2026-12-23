@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="vendor/xterm/xterm.css">
+<style>
+  html, body, #term { margin: 0; padding: 6px; width: 100%; height: 100%; box-sizing: border-box; overflow: hidden; background: #141414; }
+  .xterm { height: 100%; }
+</style>
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="vendor/xterm/xterm.js"></script>
+<script src="vendor/xterm/addon-fit.js"></script>
+</head>
+<body>
+<div id="term" tabindex="0"></div>
+<script>
+  let bridge = null;
+  let pendingInput = [];
+  const term = new Terminal({
+    cursorBlink: true,
+    fontSize: 13,
+    fontFamily: "Cascadia Code, Consolas, 'Courier New', monospace",
+    scrollback: 10000,
+    theme: {
+      background: "#141414",
+      foreground: "#e4e4e7",
+      cursor: "#3b82f6",
+      selectionBackground: "#264f78",
+    }
+  });
+  const fitAddon = new FitAddon.FitAddon();
+  term.loadAddon(fitAddon);
+  const termEl = document.getElementById("term");
+  term.open(termEl);
+  fitAddon.fit();
+
+  // Ensure clicking anywhere inside the terminal immediately focuses xterm keyboard input
+  function focusTerm() {
+    try { term.focus(); } catch (e) {}
+  }
+  termEl.addEventListener("mousedown", focusTerm);
+  document.addEventListener("click", focusTerm);
+  window.addEventListener("focus", focusTerm);
+
+  term.onData((data) => {
+    if (bridge) {
+      bridge.sendInput(data);
+    } else {
+      pendingInput.push(data);
+    }
+  });
+  term.onResize((sz) => { if (bridge) bridge.onResize(sz.cols, sz.rows); });
+
+  window.addEventListener("resize", () => { try { fitAddon.fit(); } catch (e) {} });
+  new ResizeObserver(() => { try { fitAddon.fit(); } catch (e) {} }).observe(termEl);
+
+  if (typeof qt !== "undefined") {
+    new QWebChannel(qt.webChannelTransport, function (channel) {
+      bridge = channel.objects.bridge;
+      bridge.onReady(term.cols, term.rows);
+      while (pendingInput.length) {
+        bridge.sendInput(pendingInput.shift());
+      }
+      focusTerm();
+    });
+  }
+
+  window.avelinTerm = {
+    write(text) { term.write(text); },
+    clear() { term.clear(); },
+    focus() { focusTerm(); },
+    fit() { try { fitAddon.fit(); } catch (e) {} },
+    setTheme(theme) {
+      const dark = theme !== "light";
+      document.body.style.background = dark ? "#141414" : "#ffffff";
+      termEl.style.background = dark ? "#141414" : "#ffffff";
+      term.options.theme = dark
+        ? { background: "#141414", foreground: "#e4e4e7", cursor: "#3b82f6", selectionBackground: "#264f78" }
+        : { background: "#ffffff", foreground: "#18181b", cursor: "#2563eb", selectionBackground: "#b6e3ff", selectionForeground: "#18181b" };
+    },
+    setFontSize(size) {
+      term.options.fontSize = size;
+      try { fitAddon.fit(); } catch (e) {}
+    }
+  };
+</script>
+</body>
+</html>
