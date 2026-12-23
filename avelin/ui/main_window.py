@@ -534,12 +534,15 @@ class MainWindow(QMainWindow):
         self.sb_project.setText(f"Project: {self._cwd}")
         self.setWindowTitle(f"{__app_name__} — {proj_name}")
         if changed:
-            latest = self.services.db.get_latest_conversation_for_project(self._cwd)
-            if latest:
-                self._load_conversation(latest["id"])
-            else:
+            if init_terminal:
+                # Start on a clean New Chat on app launch (do not auto-load old chat history)
                 self.new_chat()
-                if not init_terminal:
+            else:
+                latest = self.services.db.get_latest_conversation_for_project(self._cwd)
+                if latest:
+                    self._load_conversation(latest["id"])
+                else:
+                    self.new_chat()
                     self.chat_panel.handle_agent_event("notice", {
                         "text": f"Workspace active: {self._cwd} (new chat started)",
                         "level": "",

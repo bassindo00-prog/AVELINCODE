@@ -42,7 +42,7 @@ def main() -> int:
             win.raise_()  # type: ignore[attr-defined]
             win.activateWindow()  # type: ignore[attr-defined]
 
-    splash = WelcomeSplashScreen(duration_ms=2600, on_finished=_show_main)
+    splash = WelcomeSplashScreen(duration_ms=20000, on_finished=_show_main)
     splash.show()
     app.processEvents()
 
