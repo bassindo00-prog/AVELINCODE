@@ -67,6 +67,8 @@ class MainActivity : AppCompatActivity() {
     private var attachedContent: String = ""
     private var cancelFlag: AtomicBoolean? = null
     private var isStreaming = false
+    private var userScrolledUp = false
+    private var isAutoScrolling = false
 
     private var latestManifest: UpdateManifest? = null
     private var downloadedApk: File? = null
@@ -231,6 +233,24 @@ class MainActivity : AppCompatActivity() {
         tvAttachedFile.setOnClickListener { clearAttachment() }
         btnSend.setOnClickListener { sendPrompt() }
         btnStop.setOnClickListener { cancelFlag?.set(true) }
+
+        // Smart auto-scroll: follow long streaming replies automatically, pause only if user scrolls up
+        chatScroll.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            if (isAutoScrolling) return@setOnScrollChangeListener
+            val maxScroll = max(0, chatContainer.height - chatScroll.height + chatScroll.paddingBottom)
+            val distFromBottom = maxScroll - scrollY
+            if (scrollY < oldScrollY - 10 && distFromBottom > 120) {
+                userScrolledUp = true
+            } else if (distFromBottom < 80) {
+                userScrolledUp = false
+            }
+        }
+        chatContainer.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, oldBottom ->
+            if (bottom > oldBottom && !userScrolledUp) {
+                scrollToBottom(force = false)
+            }
+        }
+
         refreshHeaderAndModelButton()
     }
 
@@ -397,12 +417,12 @@ class MainActivity : AppCompatActivity() {
 
         db.addMessage(activeSessionId, "user", fullMsg)
         addMessageBubble("user", displayMsg, "", 0L)
-        scrollToBottom()
+        scrollToBottom(force = true)
 
         val cfg = store.activeConfig()
         val history = db.getMessages(activeSessionId)
         val (tvBody, tvMeta) = addStreamingAssistantBubble(cfg.activeModel)
-        scrollToBottom()
+        scrollToBottom(force = true)
 
         setBusy(true)
         val cancel = AtomicBoolean(false)
@@ -587,8 +607,16 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, "Disalin ke clipboard", Toast.LENGTH_SHORT).show()
     }
 
-    private fun scrollToBottom() {
-        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    private fun scrollToBottom(force: Boolean = false) {
+        if (force) userScrolledUp = false
+        if (userScrolledUp) return
+        chatScroll.post {
+            if (userScrolledUp) return@post
+            isAutoScrolling = true
+            val targetY = max(0, chatContainer.height - chatScroll.height + chatScroll.paddingBottom + chatScroll.paddingTop)
+            chatScroll.scrollTo(0, targetY)
+            chatScroll.post { isAutoScrolling = false }
+        }
     }
 
     // =========================================================================

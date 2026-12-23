@@ -250,12 +250,32 @@
   const toolNodes = {};
   let planNode = null;
   let userScrolledUp = false;
+  let lastScrollY = 0;
+  let isAutoScrolling = false;
 
   marked.setOptions({ breaks: true, gfm: true });
 
+  window.addEventListener("wheel", (e) => {
+    if (e.deltaY < 0) {
+      userScrolledUp = true;
+    } else {
+      const sh = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+      if (sh - (window.innerHeight + window.scrollY) < 120) userScrolledUp = false;
+    }
+  }, { passive: true });
+
   window.addEventListener("scroll", () => {
-    const dist = document.body.scrollHeight - (window.innerHeight + window.scrollY);
-    userScrolledUp = dist > 90;
+    const sh = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+    const y = window.scrollY;
+    const dist = sh - (window.innerHeight + y);
+    if (!isAutoScrolling) {
+      if (y < lastScrollY - 12 && dist > 80) {
+        userScrolledUp = true;
+      } else if (dist < 60) {
+        userScrolledUp = false;
+      }
+    }
+    lastScrollY = y;
   }, { passive: true });
 
   function hideEmpty() {
@@ -264,14 +284,13 @@
   }
 
   function scrollBottom(force) {
-    if (force) {
-      userScrolledUp = false;
-      window.scrollTo(0, document.body.scrollHeight);
-      return;
-    }
-    if (!userScrolledUp) {
-      window.scrollTo(0, document.body.scrollHeight);
-    }
+    if (force) userScrolledUp = false;
+    if (userScrolledUp) return;
+    isAutoScrolling = true;
+    const sh = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+    window.scrollTo(0, sh);
+    lastScrollY = window.scrollY;
+    requestAnimationFrame(() => { isAutoScrolling = false; });
   }
 
   function enhanceCodeBlocks(container, highlight) {
