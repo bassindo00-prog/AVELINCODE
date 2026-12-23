@@ -87,11 +87,16 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Decode Android Release Keystore (from GitHub Secrets)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         shell: bash
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/avelin-release.jks"
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/avelin-release.jks" >> "$GITHUB_ENV"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/avelin-release.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/avelin-release.jks" >> "$GITHUB_ENV"
+          else
+            echo "ANDROID_KEYSTORE_BASE64 secret not set; falling back to debug signing."
+          fi
 
       - name: Run Android Unit Tests
         working-directory: android
