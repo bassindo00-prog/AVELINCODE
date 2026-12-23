@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Enforce HTTPS globally (GitHub Releases, Gemini API, OpenAI API, etc.) -->
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- Allow cleartext ONLY for built-in AVELIN VPS LLM endpoint -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">151.244.239.230</domain>
+    </domain-config>
+</network-security-config>
