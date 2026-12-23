@@ -57,10 +57,12 @@ try {
         $hasSnapshot = $true
     }
 
-    # 4. Run installer silently (Inno Setup .exe or Windows Installer .msi)
+    # 4. Run installer silently (Inno Setup .exe, Windows Installer .msi, or test .cmd/.bat)
     $ext = [System.IO.Path]::GetExtension($InstallerPath).ToLower()
     if ($ext -eq ".msi") {
         $proc = Start-Process -FilePath "msiexec.exe" -ArgumentList @("/i", "`"$InstallerPath`"", "/qn", "/norestart") -Wait -PassThru
+    } elseif ($ext -eq ".cmd" -or $ext -eq ".bat") {
+        $proc = Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", "`"$InstallerPath`"") -Wait -PassThru -NoNewWindow
     } else {
         $proc = Start-Process -FilePath $InstallerPath -ArgumentList @(
             "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/CLOSEAPPLICATIONS", "/SP-"
