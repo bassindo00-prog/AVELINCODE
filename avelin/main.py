@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import sys
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
@@ -13,6 +13,7 @@ from avelin.app.config import ASSETS_DIR
 from avelin.app.logging_setup import setup_logging
 from avelin.services import Services
 from avelin.ui.main_window import MainWindow
+from avelin.ui.splash import WelcomeSplashScreen
 
 log = logging.getLogger(__name__)
 
@@ -32,9 +33,26 @@ def main() -> int:
     if ico_path.exists():
         app.setWindowIcon(QIcon(str(ico_path)))
 
-    services = Services()
-    window = MainWindow(services)
-    window.show()
+    holder: dict[str, object] = {}
+
+    def _show_main() -> None:
+        win = holder.get("window")
+        if win is not None:
+            win.show()  # type: ignore[attr-defined]
+            win.raise_()  # type: ignore[attr-defined]
+            win.activateWindow()  # type: ignore[attr-defined]
+
+    splash = WelcomeSplashScreen(duration_ms=2600, on_finished=_show_main)
+    splash.show()
+    app.processEvents()
+
+    def _init_app() -> None:
+        services = Services()
+        window = MainWindow(services)
+        holder["services"] = services
+        holder["window"] = window
+
+    QTimer.singleShot(60, _init_app)
     return app.exec()
 
 
