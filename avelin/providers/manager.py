@@ -85,6 +85,32 @@ class ProviderManager:
         elif not self.get_key(pid):
             self.set_key(pid, "default", b["api_key"], make_active=True)
 
+        # Ensure major official API-key providers are pre-listed in Settings -> AI Providers
+        # (inactive in chat switcher until the user enters their API key)
+        added_any = False
+        for preset_key in ("gemini", "openai", "anthropic", "openrouter", "deepseek", "groq"):
+            if preset_key not in self._providers and preset_key in PRESETS:
+                pr = PRESETS[preset_key]
+                init_models = list(pr.get("models") or [])
+                if not init_models and preset_key == "gemini":
+                    init_models = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"]
+                cfg = ProviderConfig(
+                    id=preset_key,
+                    name=pr["name"],
+                    preset=preset_key,
+                    protocol=pr["protocol"],
+                    base_url=pr["base_url"],
+                    default_model=pr.get("default_model") or (init_models[0] if init_models else ""),
+                    models=init_models,
+                    requires_key=bool(pr.get("requires_key", True)),
+                    tool_mode=pr.get("tool_mode", "native"),
+                    enabled=True,
+                )
+                self._providers[preset_key] = cfg
+                added_any = True
+        if added_any:
+            self.save()
+
     # ----------------------------------------------------------- persistence
     def load(self) -> None:
         if PROVIDERS_PATH.exists():

@@ -98,20 +98,22 @@ class _PromptInput(QPlainTextEdit):
 
 
 class _ModelPickerDialog(QDialog):
-    """Searchable popup picker for choosing any model from the provider's full catalog."""
+    """Unified searchable Model Switcher across user API providers + built-in Free Models."""
 
-    def __init__(self, models: list[str], current: str, parent=None):
+    def __init__(self, entries: list[tuple[str, str, str]], current_pid: str, current_model: str, parent=None):
         super().__init__(parent)
-        self.selected_model = current
-        self.setWindowTitle(f"Select Model ({len(models)} available)")
-        self.resize(420, 480)
+        self.selected_provider = current_pid
+        self.selected_model = current_model
+        self._entries = entries  # list of (provider_id, provider_label, model_id)
+        self.setWindowTitle(f"Switch Model ({len(entries)} available)")
+        self.resize(460, 520)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
 
         self.search = QLineEdit()
-        self.search.setPlaceholderText(f"Search {len(models)} models (e.g. claude, gemini, qwen, deepseek, gpt)…")
+        self.search.setPlaceholderText(f"Search {len(entries)} models or provider (e.g. gemini, gpt, claude, free)…")
         self.search.textChanged.connect(self._filter)
         layout.addWidget(self.search)
 
@@ -120,30 +122,37 @@ class _ModelPickerDialog(QDialog):
         self.list.itemDoubleClicked.connect(self._pick)
         layout.addWidget(self.list, 1)
 
-        # Put popular/featured models at the very top, then alphabetical rest
-        featured = [
-            "auto", "fusion", "claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5",
-            "gemini-3.8-flash", "gemini-flash", "qwen3.8-flash-next", "deepseek-v4.1-flash-1017",
-        ]
-        ordered = [m for m in featured if m in models] + [m for m in models if m not in featured]
-        for m in ordered:
-            it = QListWidgetItem(("✓  " if m == current else "    ") + m)
-            it.setData(Qt.ItemDataRole.UserRole, m)
-            self.list.addItem(it)
-            if m == current:
-                self.list.setCurrentItem(it)
-
+        self._populate("")
         self.search.setFocus()
 
+    def _populate(self, query: str) -> None:
+        self.list.clear()
+        q = query.strip().lower()
+        last_group = None
+        for pid, plabel, m in self._entries:
+            if q and (q not in m.lower() and q not in plabel.lower() and q not in pid.lower()):
+                continue
+            if plabel != last_group:
+                hdr = QListWidgetItem(f"── {plabel} ──")
+                hdr.setFlags(Qt.ItemFlag.NoItemFlags)
+                hdr.setForeground(QColor("#38bdf8"))
+                self.list.addItem(hdr)
+                last_group = plabel
+            active = (pid == self.selected_provider and m == self.selected_model)
+            it = QListWidgetItem(("✓  " if active else "    ") + m)
+            it.setData(Qt.ItemDataRole.UserRole, (pid, m))
+            self.list.addItem(it)
+            if active:
+                self.list.setCurrentItem(it)
+
     def _filter(self, q: str) -> None:
-        q = q.strip().lower()
-        for i in range(self.list.count()):
-            it = self.list.item(i)
-            m = (it.data(Qt.ItemDataRole.UserRole) or "").lower()
-            it.setHidden(bool(q) and q not in m)
+        self._populate(q)
 
     def _pick(self, item: QListWidgetItem) -> None:
-        self.selected_model = item.data(Qt.ItemDataRole.UserRole)
+        data = item.data(Qt.ItemDataRole.UserRole)
+        if not data:
+            return
+        self.selected_provider, self.selected_model = data
         self.accept()
 
 
@@ -514,33 +523,61 @@ class ChatPanel(QWidget):
         self._populate_models()
         self._update_conn_badge()
 
-    def _populate_models(self) -> None:
-        pid = self._active_provider_id()
-        cfg = self.services.providers.get(pid) if pid else None
-        if cfg:
+    def _all_switchable_models(self) -> list[tuple[str, str, str]]:
+        """Collects (provider_id, group_label, model_id) across configured user providers + built-in Free Models."""
+        featured = [
+            "auto", "fusion", "claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5",
+            "gemini-3.8-flash", "gemini-flash", "qwen3.8-flash-next", "deepseek-v4.1-flash-1017",
+        ]
+        user_entries: list[tuple[str, str, str]] = []
+        free_entries: list[tuple[str, str, str]] = []
+        for cfg in self.services.providers.list():
+            if not cfg.enabled:
+                continue
+            has_key = (not cfg.requires_key) or bool(self.services.providers.get_key(cfg.id))
+            if not has_key:
+                continue
             models = list(cfg.models or [])
             if cfg.default_model and cfg.default_model not in models:
                 models.insert(0, cfg.default_model)
-            self._models_cache = models
-            active_m = self.services.settings.get("agent.active_model", "") or cfg.default_model or (models[0] if models else "")
+            if not models:
+                continue
+            if cfg.id == "vps-llm":
+                ordered = [m for m in featured if m in models] + [m for m in models if m not in featured]
+                for m in ordered:
+                    free_entries.append((cfg.id, "★ AVELIN Free Models (Built-in)", m))
+            else:
+                for m in models:
+                    user_entries.append((cfg.id, cfg.name, m))
+        return user_entries + free_entries
+
+    def _populate_models(self) -> None:
+        pid = self._active_provider_id()
+        cfg = self.services.providers.get(pid) if pid else None
+        all_entries = self._all_switchable_models()
+        self._models_cache = [m for _p, _lbl, m in all_entries]
+        if cfg:
+            active_m = self.services.settings.get("agent.active_model", "") or cfg.default_model or (cfg.models[0] if cfg.models else "")
             self._active_model = active_m
-            cnt = len(models)
-            self.model_btn.setText(f"{active_m}  ({cnt})  ▾" if cnt > 1 else f"{active_m or 'Select Model'}  ▾")
+            tag = "Free" if cfg.id == "vps-llm" else cfg.name.split()[0]
+            cnt = len(all_entries)
+            self.model_btn.setText(f"{tag} • {active_m}  ({cnt})  ▾" if cnt > 1 else f"{tag} • {active_m}  ▾")
         else:
-            self._models_cache = []
             self._active_model = ""
             self.model_btn.setText("No Model  ▾")
 
     def _open_model_picker(self) -> None:
-        if not self._models_cache:
+        entries = self._all_switchable_models()
+        if not entries:
             self._fetch_models_async(silent=False)
             return
-        dlg = _ModelPickerDialog(self._models_cache, self._active_model, self)
-        if dlg.exec() and dlg.selected_model:
-            self._active_model = dlg.selected_model
-            self.services.settings.set("agent.active_model", dlg.selected_model)
-            cnt = len(self._models_cache)
-            self.model_btn.setText(f"{self._active_model}  ({cnt})  ▾")
+        cur_pid = self._active_provider_id()
+        dlg = _ModelPickerDialog(entries, cur_pid, self._active_model, self)
+        if dlg.exec() and dlg.selected_model and dlg.selected_provider:
+            self.services.settings.set("agent.active_provider", dlg.selected_provider, save=False)
+            self.services.settings.set("agent.active_model", dlg.selected_model, save=True)
+            self._populate_models()
+            self._update_conn_badge()
 
     def _auto_fetch_models_if_needed(self) -> None:
         pid = self._active_provider_id()

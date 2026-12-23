@@ -588,6 +588,8 @@ class SettingsDialog(QDialog):
     def _reload_provider_list(self) -> None:
         self.prov_list.clear()
         for p in self.services.providers.list():
+            if p.id == "vps-llm":
+                continue  # Built-in free models stay hidden from Settings; selectable in chat Model Switcher
             status = "✓" if (not p.requires_key or self.services.providers.get_key(p.id)) else "!"
             it = QListWidgetItem(f"[{status}] {p.name} ({p.protocol})")
             it.setData(Qt.ItemDataRole.UserRole, p.id)
@@ -699,6 +701,10 @@ class SettingsDialog(QDialog):
                 "models_path": self.c_models_path.text().strip(),
             }
         self.services.providers.update(cfg)
+        qkey = self.p_quick_key.text().strip()
+        if qkey:
+            self.services.providers.set_key(cfg.id, "default", qkey, make_active=True)
+            self.p_quick_key.clear()
         self._reload_provider_list()
         return cfg
 
@@ -763,6 +769,7 @@ class SettingsDialog(QDialog):
         if key_val:
             self.services.providers.set_key(self._selected_pid, "default", key_val, make_active=True)
             self.p_quick_key.clear()
+            self._newly_connected_pid = self._selected_pid
         self._fetch_models()
 
     def _fetch_models(self) -> None:
@@ -784,10 +791,18 @@ class SettingsDialog(QDialog):
                     self.p_model.setCurrentText(cfg.default_model)
                 elif models:
                     self.p_model.setCurrentText(models[0])
+                chosen = self.p_model.currentText().strip() or (models[0] if models else "")
+                if chosen:
+                    self.services.settings.set("agent.active_provider", cfg.id, save=False)
+                    self.services.settings.set("agent.active_model", chosen, save=True)
+                    idx = self.mod_provider.findData(cfg.id)
+                    if idx >= 0:
+                        self.mod_provider.setCurrentIndex(idx)
+                    self.mod_model.setText(chosen)
                 self._update_model_info_label(self.p_model.currentText())
                 self._refresh_keys(cfg)
                 self._reload_provider_list()
-                QMessageBox.information(self, "Models Discovered", f"Connected & discovered {len(models)} model(s) from {cfg.name}.")
+                QMessageBox.information(self, "Models Discovered", f"Connected & activated {cfg.name} ({len(models)} models discovered).")
             except Exception as exc:
                 QMessageBox.warning(self, "Fetch Models Failed", str(exc))
         QTimer.singleShot(100, check)
@@ -852,8 +867,19 @@ class SettingsDialog(QDialog):
             self.roots_list.addItem(d)
 
     def _save_and_close(self) -> None:
-        self._save_current_provider()
+        key_just_entered = bool(self._selected_pid and self.p_quick_key.text().strip())
+        saved_cfg = self._save_current_provider()
         s = self.services.settings
+        if key_just_entered and saved_cfg:
+            chosen_m = saved_cfg.default_model or (saved_cfg.models[0] if saved_cfg.models else "")
+            s.set("agent.active_provider", saved_cfg.id, save=False)
+            if chosen_m:
+                s.set("agent.active_model", chosen_m, save=False)
+            idx = self.mod_provider.findData(saved_cfg.id)
+            if idx >= 0:
+                self.mod_provider.setCurrentIndex(idx)
+            if chosen_m:
+                self.mod_model.setText(chosen_m)
         s.set("language", self.gen_lang.currentText(), save=False)
         s.set("startup_behavior", self.gen_startup.currentText(), save=False)
         s.set("auto_save", self.gen_autosave.isChecked(), save=False)
