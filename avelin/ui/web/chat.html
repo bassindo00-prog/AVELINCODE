@@ -32,12 +32,13 @@
   }
   * { box-sizing: border-box; }
   html, body {
-    margin: 0; padding: 0; width: 100%; min-height: 100%; height: 100%; overflow-x: hidden;
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
     background: var(--bg); color: var(--text);
     font-family: "Segoe UI", "Inter", system-ui, sans-serif; font-size: 13.5px; line-height: 1.55;
   }
   #feed {
-    min-height: 100%; width: 100%; padding: 12px 14px 28px 14px; overflow-x: hidden;
+    height: 100%; width: 100%; padding: 12px 14px 28px 14px;
+    overflow-y: auto; overflow-x: hidden;
     display: flex; flex-direction: column; gap: 10px; background: var(--bg);
   }
   .empty {
@@ -250,32 +251,31 @@
   const toolNodes = {};
   let planNode = null;
   let userScrolledUp = false;
-  let lastScrollY = 0;
+  let lastScrollTop = 0;
   let isAutoScrolling = false;
 
   marked.setOptions({ breaks: true, gfm: true });
 
-  window.addEventListener("wheel", (e) => {
+  feed.addEventListener("wheel", (e) => {
     if (e.deltaY < 0) {
       userScrolledUp = true;
     } else {
-      const sh = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
-      if (sh - (window.innerHeight + window.scrollY) < 120) userScrolledUp = false;
+      const dist = feed.scrollHeight - (feed.clientHeight + feed.scrollTop);
+      if (dist < 120) userScrolledUp = false;
     }
   }, { passive: true });
 
-  window.addEventListener("scroll", () => {
-    const sh = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
-    const y = window.scrollY;
-    const dist = sh - (window.innerHeight + y);
+  feed.addEventListener("scroll", () => {
+    const y = feed.scrollTop;
+    const dist = feed.scrollHeight - (feed.clientHeight + y);
     if (!isAutoScrolling) {
-      if (y < lastScrollY - 12 && dist > 80) {
+      if (y < lastScrollTop - 10 && dist > 80) {
         userScrolledUp = true;
       } else if (dist < 60) {
         userScrolledUp = false;
       }
     }
-    lastScrollY = y;
+    lastScrollTop = y;
   }, { passive: true });
 
   function hideEmpty() {
@@ -287,10 +287,15 @@
     if (force) userScrolledUp = false;
     if (userScrolledUp) return;
     isAutoScrolling = true;
-    const sh = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
-    window.scrollTo(0, sh);
-    lastScrollY = window.scrollY;
-    requestAnimationFrame(() => { isAutoScrolling = false; });
+    feed.scrollTop = feed.scrollHeight;
+    lastScrollTop = feed.scrollTop;
+    requestAnimationFrame(() => {
+      if (!userScrolledUp) {
+        feed.scrollTop = feed.scrollHeight;
+        lastScrollTop = feed.scrollTop;
+      }
+      isAutoScrolling = false;
+    });
   }
 
   function enhanceCodeBlocks(container, highlight) {
