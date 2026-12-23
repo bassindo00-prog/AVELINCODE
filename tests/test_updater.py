@@ -219,7 +219,11 @@ class TestUniversalAutoUpdater(unittest.TestCase):
             text=True,
             timeout=30,
         )
-        self.assertEqual(proc.returncode, 5)
+        self.assertEqual(
+            proc.returncode,
+            5,
+            f"Unexpected returncode {proc.returncode}; stdout={proc.stdout!r}; stderr={proc.stderr!r}; log={log_path.read_text(encoding='utf-8') if log_path.exists() else ''}",
+        )
         # Verify rollback restored original v1 binary!
         self.assertEqual(app_exe.read_text(encoding="utf-8"), "ORIGINAL_V1_BINARY")
         self.assertIn("Rollback completed successfully", log_path.read_text(encoding="utf-8"))

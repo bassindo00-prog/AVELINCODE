@@ -61,15 +61,16 @@ try {
     $ext = [System.IO.Path]::GetExtension($InstallerPath).ToLower()
     if ($ext -eq ".msi") {
         $proc = Start-Process -FilePath "msiexec.exe" -ArgumentList @("/i", "`"$InstallerPath`"", "/qn", "/norestart") -Wait -PassThru
+        $exitCode = [int]$proc.ExitCode
     } elseif ($ext -eq ".cmd" -or $ext -eq ".bat") {
-        $proc = Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", "`"$InstallerPath`"") -Wait -PassThru -NoNewWindow
+        & cmd.exe /c "`"$InstallerPath`""
+        $exitCode = [int]$LASTEXITCODE
     } else {
         $proc = Start-Process -FilePath $InstallerPath -ArgumentList @(
             "/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES", "/CLOSEAPPLICATIONS", "/SP-"
         ) -Wait -PassThru
+        $exitCode = [int]$proc.ExitCode
     }
-
-    $exitCode = $proc.ExitCode
     Write-Log "Installer exited with code: $exitCode"
 
     if ($exitCode -ne 0) {
